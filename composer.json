@@ -1,0 +1,81 @@
+{
+  "name": "laravel-tipi/content-dimensions",
+  "description": "Eloquent attributes whose values vary by context dimensions (locale, market, ...), with configurable fallback across dimensions.",
+  "keywords": [
+    "laravel",
+    "eloquent"
+  ],
+  "type": "library",
+  "license": "MIT",
+  "authors": [
+    {
+      "name": "Irakli",
+      "email": "iraklikevkhishvili@gmail.com"
+    }
+  ],
+  "require": {
+    "php": "^8.5",
+    "illuminate/console": "^13.0",
+    "illuminate/contracts": "^13.0",
+    "illuminate/database": "^13.0",
+    "illuminate/support": "^13.0",
+    "spatie/laravel-package-tools": "^1.93"
+  },
+  "require-dev": {
+    "ext-pcntl": "*",
+    "ext-posix": "*",
+    "laravel/pint": "^1.32",
+    "orchestra/testbench": "^11.3",
+    "pestphp/pest": "^5.3",
+    "pestphp/pest-plugin-laravel": "^5.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "Tipi\\ContentDimensions\\": "src/"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "Tipi\\ContentDimensions\\Tests\\": "tests/"
+    }
+  },
+  "extra": {
+    "laravel": {
+      "providers": [
+        "Tipi\\ContentDimensions\\ContentDimensionsServiceProvider"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "pest --fail-on-skipped --fail-on-empty-test-suite",
+    "test:all": [
+      "@test"
+    ],
+    "format": "pint",
+    "format:test": "pint --test",
+    "check": [
+      "@format:test",
+      "@test"
+    ],
+    "check:all": [
+      "@format:test",
+      "@test:all"
+    ]
+  },
+  "scripts-descriptions": {
+    "test": "Run the test suite on in-memory SQLite (PHP's library).",
+    "test:all": "Run the test suite on every supported engine and minimum version.",
+    "check": "Check formatting and run the test suite on SQLite.",
+    "check:all": "Check formatting and run the test suite on every engine."
+  },
+  "config": {
+    "sort-packages": true,
+    "allow-plugins": {
+      "pestphp/pest-plugin": true
+    }
+  },
+  "support": {
+    "issues": "https://github.com/laravel-tipi/content-dimensions/issues",
+    "source": "https://github.com/laravel-tipi/content-dimensions"
+  }
+}
