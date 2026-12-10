@@ -3,4 +3,5 @@
 /.phpunit.result.cache
 /.idea/
 .DS_Store
-composer.lock/.phpstan.cache/
+composer.lock/
+.phpstan.cache/
