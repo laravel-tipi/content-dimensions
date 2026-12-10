@@ -1,0 +1,42 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 8
+    paths:
+        - src
+        # Models using every trait: traits are analysed in the classes that use them.
+        - tests/Fixtures
+    tmpDir: .phpstan.cache
+    # The package validates what applications pass (resolvers, declarations)
+    # at runtime; PHPDoc types describe what is expected, not guaranteed.
+    treatPhpDocTypesAsCertain: false
+    ignoreErrors:
+        # Raw SQL here is built from wrapped identifiers and "?" placeholders
+        # only; Larastan's literal-string rule can't see that.
+        -
+            message: '#literal-string#'
+            path: src/*
+        # Empty markers attach a pivot row whose related key is NULL; Laravel
+        # types the key as int but stores whatever it gets.
+        -
+            message: '#baseAttachRecord\(\) expects int, int\|string\|null given#'
+            path: src/Relations/Concerns/RanksPivotCoordinates.php
+        # Laravel's docblock says list<string>; the method reads the keys.
+        -
+            message: '#Model::hasChanges\(\) expects array<string>, array<string, true> given#'
+            path: src/Concerns/HasDimensions.php
+        # Eloquent's builder generics are invariant: the same builder typed
+        # Builder<static> in the model and Builder<TModel> in Laravel.
+        -
+            identifier: argument.type
+            message: '#Builder<#'
+            paths:
+                - src/Concerns/HasDimensions.php
+                - src/Concerns/LoadsDimensionalRows.php
+                - src/Relations/Concerns/RanksThroughCoordinates.php
+        # Fixtures: BaseWine gets the traits in its subclasses, and some
+        # fixtures are broken on purpose (BrokenResolver).
+        -
+            message: '#.*#'
+            path: tests/Fixtures/*
