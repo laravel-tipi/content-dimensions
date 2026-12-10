@@ -20,6 +20,8 @@ use Tipi\ContentDimensions\Tests\Fixtures\Models\UntimedSharedWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\UntimedWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\VariantJsonWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\VariantSharedWine;
+use Tipi\ContentDimensions\Tests\Fixtures\Models\VariantSoftJsonWine;
+use Tipi\ContentDimensions\Tests\Fixtures\Models\VariantUlidSharedWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\VariantWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\Wine;
 use Tipi\ContentDimensions\Tests\TestCase;
@@ -196,7 +198,7 @@ function rows(string $table = 'wine_dimensional_values'): array
 function variantsConfig(): array
 {
     return [
-        'variants.models' => [VariantWine::class, VariantJsonWine::class, VariantSharedWine::class],
+        'variants.models' => [VariantWine::class, VariantJsonWine::class, VariantSharedWine::class, VariantSoftJsonWine::class, VariantUlidSharedWine::class],
         'variants.served' => ['market' => ['default', 'germany', 'russia'], 'locale' => ['en', 'de', 'ka']],
         'variants.schema_path' => variantsSchemaPath(),
     ];

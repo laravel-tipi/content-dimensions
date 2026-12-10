@@ -94,6 +94,18 @@ final readonly class DimensionalScope
         return $this->model->forgetDimensionalValue($attribute, $this->at);
     }
 
+    /**
+     * Forget everything stored exactly at these values (values, and the
+     * dimensional pivot relations when the model is saved), so reads fall
+     * back again.
+     *
+     * @return TModel
+     */
+    public function inheritAll(): Model&DimensionalModel
+    {
+        return $this->model->inheritDimensionalValues($this->at);
+    }
+
     public function __get(string $attribute): mixed
     {
         return $this->model->isDimensionalAttribute($attribute)

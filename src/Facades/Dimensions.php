@@ -21,10 +21,10 @@ use Tipi\ContentDimensions\ModelDimensions;
  * @method static list<string> fallbackOrder()
  * @method static class-string<CandidateResolver> defaultResolver()
  * @method static string currentValue(string $key)
- * @method static Coordinate current(?array $keys = null)
- * @method static Coordinate coordinate(array|Coordinate $values)
+ * @method static Coordinate current(?list<string> $keys = null)
+ * @method static Coordinate coordinate(array<string, string>|Coordinate $values)
  * @method static list<string> chain(string $key, string $value)
- * @method static mixed within(array|Coordinate $values, Closure $callback)
+ * @method static mixed within(array<string, string>|Coordinate $values, Closure $callback)
  * @method static ModelDimensions model(string $class)
  *
  * @see DimensionRegistry

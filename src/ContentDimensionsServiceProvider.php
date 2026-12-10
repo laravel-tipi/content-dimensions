@@ -11,6 +11,7 @@ use Illuminate\Database\DatabaseManager;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
 use Tipi\ContentDimensions\Commands\RebuildVariantsCommand;
+use Tipi\ContentDimensions\Commands\RenameDimensionValueCommand;
 use Tipi\ContentDimensions\Commands\VariantStatusCommand;
 use Tipi\ContentDimensions\Config\ContentDimensionsConfig;
 use Tipi\ContentDimensions\Config\PolymorphicConfig;
@@ -21,6 +22,7 @@ use Tipi\ContentDimensions\Schemas\DimensionValueSchema;
 use Tipi\ContentDimensions\Schemas\VariantStateSchema;
 use Tipi\ContentDimensions\Variants\DimensionIds;
 use Tipi\ContentDimensions\Variants\Materializer;
+use Tipi\ContentDimensions\Variants\ModelVariants;
 use Tipi\ContentDimensions\Variants\SchemaGenerator;
 use Tipi\ContentDimensions\Variants\VariantLoader;
 use Tipi\ContentDimensions\Variants\VariantRegistry;
@@ -47,7 +49,7 @@ final class ContentDimensionsServiceProvider extends PackageServiceProvider
         $package
             ->name('content-dimensions')
             ->hasConfigFile('tipi/content-dimensions')
-            ->hasCommands([RebuildVariantsCommand::class, VariantStatusCommand::class]);
+            ->hasCommands([RebuildVariantsCommand::class, VariantStatusCommand::class, RenameDimensionValueCommand::class]);
     }
 
     public function packageRegistered(): void
@@ -62,6 +64,7 @@ final class ContentDimensionsServiceProvider extends PackageServiceProvider
         $this->app->scoped(VariantRegistry::class);
         $this->app->scoped(Materializer::class);
         $this->app->scoped(VariantLoader::class);
+        $this->app->scoped(ModelVariants::class);
         $this->app->scoped(VariantStates::class, static fn (Application $app): VariantStates => new VariantStates(
             $app->make(VariantRegistry::class),
             $app->make(Materializer::class),

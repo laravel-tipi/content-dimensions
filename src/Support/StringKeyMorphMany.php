@@ -48,7 +48,7 @@ final class StringKeyMorphMany extends MorphMany
     public function getRelationExistenceQuery(Builder $query, Builder $parentQuery, $columns = ['*']): Builder
     {
         $grammar = $query->getQuery()->getGrammar();
-        $owner = MorphKeyType::String->ownerKeySql($query->getConnection(), $grammar->wrap($this->getQualifiedParentKeyName()));
+        $owner = MorphKeyType::String->ownerKeySql($query->getModel()->getConnection(), $grammar->wrap($this->getQualifiedParentKeyName()));
 
         return $query->select($columns)
             ->whereRaw($grammar->wrap($this->getExistenceCompareKey()).' = '.$owner)

@@ -26,7 +26,7 @@ use Tipi\ContentDimensions\Support\RankedCandidates;
  *
  * @internal
  *
- * @mixin HasOneOrMany
+ * @mixin HasOneOrMany<Model, Model, mixed>
  */
 trait RanksRelatedCoordinates
 {
@@ -87,7 +87,8 @@ trait RanksRelatedCoordinates
     {
         $query = parent::getRelationExistenceQuery($query, $parentQuery, $columns);
 
-        $this->constrainToCandidates($query->getQuery(), $query->getQuery()->from);
+        $from = $query->getQuery()->from;
+        $this->constrainToCandidates($query->getQuery(), is_string($from) ? $from : null);
 
         return $query;
     }
@@ -103,6 +104,9 @@ trait RanksRelatedCoordinates
         $model->setAttribute(self::COORDINATE_COLUMN, $this->writeCoordinateKey());
     }
 
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
     public function forceCreate(array $attributes = [])
     {
         return parent::forceCreate([...$attributes, self::COORDINATE_COLUMN => $this->writeCoordinateKey()]);
@@ -124,7 +128,8 @@ trait RanksRelatedCoordinates
             static fn (Coordinate $candidate): string => $candidate->key(),
             $this->dimensionalParent()->getModelDimensions()->relationCandidates($this->dimensionalName, $this->dimensionalAt),
         );
-        $table = $table !== null && str_contains(strtolower($table), ' as ') ? preg_split('/\s+as\s+/i', $table)[1] : $this->related->getTable();
+        $parts = $table === null ? false : preg_split('/\s+as\s+/i', $table);
+        $table = $parts !== false && isset($parts[1]) ? $parts[1] : $this->related->getTable();
         $column = $table.'.'.self::COORDINATE_COLUMN;
 
         if (count($candidates) === 1) {

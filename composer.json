@@ -25,6 +25,7 @@
   "require-dev": {
     "ext-pcntl": "*",
     "ext-posix": "*",
+    "larastan/larastan": "^3.16",
     "laravel/pint": "^1.32",
     "orchestra/testbench": "^11.3",
     "pestphp/pest": "^5.3",
@@ -108,12 +109,15 @@
     ],
     "format": "pint",
     "format:test": "pint --test",
+    "analyse": "phpstan analyse --memory-limit=2G",
     "check": [
       "@format:test",
+      "@analyse",
       "@test"
     ],
     "check:all": [
       "@format:test",
+      "@analyse",
       "@test:all"
     ]
   },
@@ -127,8 +131,9 @@
     "bench": "Run the query benchmark (ranked vs COALESCE) on SQLite; the application benchmark is benchmarks/bench.",
     "bench:mysql": "Run the query benchmark on the disk-backed MySQL 8.4 of compose.yaml's benchmark profile.",
     "bench:pgsql": "Run the query benchmark on the disk-backed PostgreSQL 18 of compose.yaml's benchmark profile.",
-    "check": "Check formatting and run the test suite on SQLite.",
-    "check:all": "Check formatting and run the test suite on every engine."
+    "check": "Check formatting, run static analysis and the test suite on SQLite.",
+    "check:all": "Check formatting, run static analysis and the test suite on every database.",
+    "analyse": "Run static analysis (PHPStan level 8 with Larastan)."
   },
   "config": {
     "sort-packages": true,

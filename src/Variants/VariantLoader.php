@@ -103,7 +103,7 @@ final readonly class VariantLoader
 
             foreach ($byKey as $owner => $model) {
                 $found = $pointers[$owner] ?? array_fill_keys($table->attributes, null);
-                $model->rememberVariant($key, $found);
+                ModelVariants::remember($model, $key, $found);
 
                 foreach ($found as $source) {
                     if ($source !== null) {
@@ -137,7 +137,7 @@ final readonly class VariantLoader
         $found = ($ids === null ? [] : $this->pointers($model, $table, $ids, [$model->getKey()]))[(string) $model->getKey()]
             ?? array_fill_keys($table->attributes, null);
 
-        $model->rememberVariant($key, $found);
+        ModelVariants::remember($model, $key, $found);
 
         return $found;
     }

@@ -268,7 +268,6 @@ final class DimensionRegistry
      * @param  class-string  $class
      *
      * @throws InvalidDimensionalModelException
-     * @throws InvalidContentDimensionsConfigurationException
      */
     public function model(string $class): ModelDimensions
     {

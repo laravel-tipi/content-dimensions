@@ -6,9 +6,11 @@ namespace Tipi\ContentDimensions\Relations\Concerns;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Collection;
 use Tipi\ContentDimensions\Contracts\DimensionalModel;
 use Tipi\ContentDimensions\Coordinate;
 use Tipi\ContentDimensions\Support\RankedCandidates;
@@ -25,7 +27,7 @@ use Tipi\ContentDimensions\Support\RankedCandidates;
  *
  * @internal
  *
- * @mixin BelongsToMany
+ * @mixin BelongsToMany<Model, Model>
  */
 trait RanksPivotCoordinates
 {
@@ -97,15 +99,81 @@ trait RanksPivotCoordinates
         return $this->newPivotQuery()->delete();
     }
 
+    /**
+     * Copy the pivot rows (and an empty mark) stored exactly at another
+     * coordinate to the write coordinate: start Austria's media from
+     * Germany's. The relation's pivot constraints apply, so images()
+     * copies only images. Unless $overwrite, a coordinate that has rows
+     * already is left as it is.
+     *
+     *     $wine->media()->at(['market' => 'austria'])->copyFrom(['market' => 'germany']);
+     *
+     * @param  array<string, string>|Coordinate  $from  Values of the relation's dimensions; the context fills the rest.
+     * @return int The rows copied.
+     */
+    public function copyFrom(array|Coordinate $from, bool $overwrite = false): int
+    {
+        $source = $this->dimensionalParent()->getModelDimensions()->relationCoordinate($this->relationName, $from)->key();
+        $target = $this->writeCoordinateKey();
+
+        if ($source === $target) {
+            return 0;
+        }
+
+        if ($this->newPivotQuery()->exists()) {
+            if (! $overwrite) {
+                return 0;
+            }
+
+            $this->inherit();
+        }
+
+        $rows = [];
+
+        foreach (parent::newPivotQuery()->where($this->qualifyPivotColumn(self::COORDINATE_COLUMN), $source)->get() as $row) {
+            // A pivot model's own key is the database's to assign.
+            $row = array_diff_key((array) $row, ['id' => true]);
+            $rows[] = [...$row, self::COORDINATE_COLUMN => $target];
+        }
+
+        if ($rows !== []) {
+            $this->newPivotStatement()->insert($rows);
+        }
+
+        return count($rows);
+    }
+
+    /**
+     * The coordinate keys the parent has pivot rows (or empty marks) at,
+     * the relation's pivot constraints applied.
+     *
+     * @return list<string>
+     *
+     * @internal Used by inheritDimensionalValues().
+     */
+    public function storedCoordinateKeys(): array
+    {
+        return array_values(array_map(strval(...), parent::newPivotQuery()->distinct()->pluck(self::COORDINATE_COLUMN)->all()));
+    }
+
+    /**
+     * @param  Collection<array-key, mixed>|Model|array<array-key, mixed>|int|string  $ids
+     * @param  bool  $detaching
+     * @return array{attached: array<mixed>, detached: array<mixed>, updated: array<mixed>}
+     */
     public function sync($ids, $detaching = true)
     {
         if (! $this->emptyMarkers) {
             return parent::sync($ids, $detaching);
         }
 
-        $this->forgetEmptyMarker();
+        if ($this->parseIds($ids) === []) {
+            if (! $detaching) {
+                // Nothing to attach and nothing to detach: the mark stays.
+                return ['attached' => [], 'detached' => [], 'updated' => []];
+            }
 
-        if ($detaching && $this->parseIds($ids) === []) {
+            $this->forgetEmptyMarker();
             $detached = $this->newPivotQuery()->pluck($this->relatedPivotKey)->all();
 
             $this->newPivotQuery()->delete();
@@ -114,9 +182,16 @@ trait RanksPivotCoordinates
             return ['attached' => [], 'detached' => $detached, 'updated' => []];
         }
 
+        $this->forgetEmptyMarker();
+
         return parent::sync($ids, $detaching);
     }
 
+    /**
+     * @param  mixed  $ids
+     * @param  array<string, mixed>  $attributes
+     * @param  bool  $touch
+     */
     public function attach($ids, array $attributes = [], $touch = true)
     {
         if ($this->emptyMarkers) {
@@ -161,6 +236,11 @@ trait RanksPivotCoordinates
         return parent::newPivotQuery()->where($this->qualifyPivotColumn(self::COORDINATE_COLUMN), $this->writeCoordinateKey());
     }
 
+    /**
+     * @param  int|string|null  $id  Null for an empty marker.
+     * @param  bool  $timed
+     * @return array<string, mixed>
+     */
     protected function baseAttachRecord($id, $timed)
     {
         return [...parent::baseAttachRecord($id, $timed), self::COORDINATE_COLUMN => $this->writeCoordinateKey()];

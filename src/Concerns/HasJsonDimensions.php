@@ -158,7 +158,7 @@ trait HasJsonDimensions
      */
     protected function dimensionalValueSql(Builder $query, string $attribute, array $candidates): array
     {
-        $sql = new JsonValueSql($query->getConnection());
+        $sql = new JsonValueSql($query->getModel()->getConnection());
         $column = $query->getQuery()->getGrammar()->wrap($this->qualifyColumn($attribute));
 
         return [$sql->first(array_map(static fn (string $candidate): string => $sql->member($column, $candidate), $candidates)), []];
@@ -166,7 +166,7 @@ trait HasJsonDimensions
 
     protected function dimensionalKeySql(Builder $query, array $value, bool $integer): array
     {
-        return [(new JsonValueSql($query->getConnection()))->key($value[0], $integer), $value[1]];
+        return [(new JsonValueSql($query->getModel()->getConnection()))->key($value[0], $integer), $value[1]];
     }
 
     /**
@@ -175,12 +175,12 @@ trait HasJsonDimensions
      */
     protected function compareDimensionalSql(Builder $query, array $value, string $operator, string|int|float $operand): array
     {
-        return (new JsonValueSql($query->getConnection()))->compare($value, $operator, $operand);
+        return (new JsonValueSql($query->getModel()->getConnection()))->compare($value, $operator, $operand);
     }
 
     protected function compareDimensionalInSql(Builder $query, array $value, array $operands, bool $not): array
     {
-        return (new JsonValueSql($query->getConnection()))->compareIn($value, $operands, $not);
+        return (new JsonValueSql($query->getModel()->getConnection()))->compareIn($value, $operands, $not);
     }
 
     /**
@@ -189,7 +189,7 @@ trait HasJsonDimensions
      */
     protected function orderDimensionalSql(Builder $query, array $value, string $direction): array
     {
-        return (new JsonValueSql($query->getConnection()))->order($value, $direction);
+        return (new JsonValueSql($query->getModel()->getConnection()))->order($value, $direction);
     }
 
     /**

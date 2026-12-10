@@ -25,9 +25,12 @@ use Tipi\ContentDimensions\Exceptions\InvalidCoordinateException;
 use Tipi\ContentDimensions\Exceptions\InvalidDimensionalModelException;
 use Tipi\ContentDimensions\Exceptions\MissingDimensionalValueException;
 use Tipi\ContentDimensions\ModelDimensions;
+use Tipi\ContentDimensions\Relations\DimensionalBelongsToMany;
+use Tipi\ContentDimensions\Relations\DimensionalMorphToMany;
 use Tipi\ContentDimensions\ResolvedValue;
 use Tipi\ContentDimensions\Support\DeclarationReader;
 use Tipi\ContentDimensions\Support\DimensionalColumnGuard;
+use Tipi\ContentDimensions\Variants\ModelVariants;
 
 /**
  * Storage-independent behavior of dimensional attributes. Use a storage
@@ -83,6 +86,30 @@ trait HasDimensions
     private array $dimensionalWriteLog = [];
 
     private int $dimensionalSaveDepth = 0;
+
+    /**
+     * Relation writes performed by the save() calls in progress, to queue
+     * again if their transaction fails.
+     *
+     * @var list<list<array{0: string, 1: string, 2: mixed, 3?: mixed, 4?: bool}>>
+     */
+    private array $dimensionalRelationWriteLog = [];
+
+    /**
+     * The stored values the write in progress replaces: coordinate key =>
+     * attribute => value (null: none).
+     *
+     * @var array<string, array<string, mixed>>
+     */
+    private array $dimensionalWriteBefore = [];
+
+    /**
+     * What the last save wrote: coordinate key => attribute => [before,
+     * after] (null: no value). Protected, so it survives serialization.
+     *
+     * @var array<string, array<string, array{0: mixed, 1: mixed}>>
+     */
+    protected array $lastDimensionalChanges = [];
 
     /**
      * Whether the save in progress inserted the model's row, which its
@@ -262,7 +289,7 @@ trait HasDimensions
      * fallback), typed as a key: what dimensional belongsTo relations
      * compare with the related key.
      *
-     * @param  Builder<static>  $query
+     * @param  Builder<*>  $query
      * @return array{0: string, 1: list<mixed>}
      *
      * @internal
@@ -270,7 +297,7 @@ trait HasDimensions
     public function dimensionalKeyExpression(Builder $query, string $attribute, bool $integer): array
     {
         if (($target = $this->dimensionalVariantTarget($attribute, [], true)) !== null) {
-            return $this->variantValueSql($query, $attribute, $target);
+            return app(ModelVariants::class)->valueSql($this, $query, $attribute, $target);
         }
 
         return $this->dimensionalKeySql($query, $this->dimensionalQueryValue($query, $attribute, [], true), $integer);
@@ -431,6 +458,64 @@ trait HasDimensions
     }
 
     /**
+     * One attribute's values, as stored and changed: coordinate key =>
+     * value. The shape syncDimensionalValues() takes.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws AttributeNotDimensionalException
+     */
+    public function getDimensionalValuesOf(string $attribute): array
+    {
+        $this->getModelDimensions()->dimensionsOf($attribute);
+        $values = [];
+
+        foreach ($this->getDimensionalValues() as $coordinate => $attributes) {
+            if (array_key_exists($attribute, $attributes)) {
+                $values[$coordinate] = $attributes[$attribute];
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * The contexts, of those given, where the attribute has no value of its
+     * own (it falls back there): which locales still lack a name.
+     *
+     * @param  iterable<array<string, string>|Coordinate>  $contexts
+     * @return list<Coordinate> The attribute's coordinates at those contexts.
+     *
+     * @throws AttributeNotDimensionalException
+     */
+    public function missingDimensionalValues(string $attribute, iterable $contexts): array
+    {
+        $missing = [];
+
+        foreach ($contexts as $at) {
+            $coordinate = $this->getModelDimensions()->coordinate($attribute, $at);
+
+            if ($this->findDimensionalValue($attribute, $coordinate, false)[0] === null) {
+                $missing[$coordinate->key()] = $coordinate;
+            }
+        }
+
+        return array_values($missing);
+    }
+
+    /**
+     * What the last save wrote: coordinate key => attribute => [before,
+     * after], null meaning no value. Empty when the last save wrote no
+     * values. "Before" is the value this copy of the model held.
+     *
+     * @return array<string, array<string, array{0: mixed, 1: mixed}>>
+     */
+    public function getDimensionalChanges(): array
+    {
+        return self::sortDimensionalValues($this->lastDimensionalChanges);
+    }
+
+    /**
      * Like getDirty(), it still includes the changes a save is writing
      * while its "created", "updated" and "saved" listeners run.
      *
@@ -493,6 +578,207 @@ trait HasDimensions
         return $this;
     }
 
+    /**
+     * Values keyed by attribute, then coordinate key: the shape form fields
+     * produce. Like fillDimensionalValues(), it merges, and checks every
+     * value before changing anything.
+     *
+     *     $wine->fillDimensionalAttributes(['name' => ['locale:en' => 'Saperavi', 'locale:de' => 'Saperawi']]);
+     *
+     * @param  array<string, array<string, mixed>>  $attributes
+     */
+    public function fillDimensionalAttributes(array $attributes): static
+    {
+        $values = [];
+
+        foreach ($attributes as $attribute => $coordinates) {
+            if (! is_array($coordinates)) {
+                throw new InvalidArgumentException("Values of [{$attribute}] must be an array keyed by coordinate.");
+            }
+
+            foreach ($coordinates as $coordinate => $value) {
+                $values[(string) $coordinate][(string) $attribute] = $value;
+            }
+        }
+
+        return $this->fillDimensionalValues($values);
+    }
+
+    /**
+     * Replace one attribute's values: the coordinates given are set, every
+     * other coordinate of the attribute is forgotten. What an edit form that
+     * shows all of an attribute's values submits.
+     *
+     *     $wine->syncDimensionalValues('name', ['locale:en' => 'Saperavi', 'locale:de' => 'Saperawi']);
+     *
+     * @param  array<string, mixed>  $values  Coordinate key => value.
+     *
+     * @throws AttributeNotDimensionalException
+     */
+    public function syncDimensionalValues(string $attribute, array $values): static
+    {
+        $this->fillDimensionalAttributes([$attribute => $values]);
+        $kept = array_map(fn (string $key): string => app(DimensionRegistry::class)->coordinate(Coordinate::fromKey($key))->key(), array_map(strval(...), array_keys($values)));
+
+        foreach (array_keys($this->getDimensionalValuesOf($attribute)) as $coordinate) {
+            if (! in_array($coordinate, $kept, true)) {
+                $this->changeDimensionalValue($attribute, $coordinate, null);
+            }
+        }
+
+        return $this;
+    }
+
+    /**
+     * Copy the values stored at one context to another: start Austrian
+     * German from German. Each value stored at a coordinate with all of
+     * $from's values is copied to that coordinate with $to's values
+     * instead, so ['locale' => 'de'] copies name (locale:de) and
+     * bottle_name (locale:de|market:*) alike. Values already at the
+     * target are kept unless $overwrite. With $relations, dimensional
+     * pivot relations are copied too, when the model is saved.
+     *
+     *     $wine->copyDimensionalValues(from: ['locale' => 'de'], to: ['locale' => 'de-AT'])->save();
+     *
+     * @param  array<string, string>|Coordinate  $from
+     * @param  array<string, string>|Coordinate  $to  The same dimensions as $from.
+     * @param  list<string>|null  $attributes  Null for every dimensional attribute.
+     */
+    public function copyDimensionalValues(array|Coordinate $from, array|Coordinate $to, ?array $attributes = null, bool $overwrite = false, bool $relations = false): static
+    {
+        $registry = app(DimensionRegistry::class);
+        $from = $registry->coordinate($from);
+        $to = $registry->coordinate($to);
+
+        if ($from->isEmpty() || $from->dimensions() !== $to->dimensions()) {
+            throw new InvalidArgumentException('Copying needs values of the same dimensions on both sides, ['.$from->key().'] and ['.$to->key().'] given.');
+        }
+
+        $attributes ??= $this->getDimensionalAttributes();
+
+        foreach ($attributes as $attribute) {
+            $this->getModelDimensions()->dimensionsOf($attribute);
+        }
+
+        $stored = $this->getDimensionalValues();
+        $changes = [];
+
+        foreach ($stored as $key => $values) {
+            $coordinate = Coordinate::fromKey($key);
+
+            if (! self::coordinateHasValues($coordinate, $from)) {
+                continue;
+            }
+
+            $target = $coordinate;
+
+            foreach ($to->values() as $dimension => $value) {
+                $target = $target->with($dimension, $value);
+            }
+
+            foreach ($values as $attribute => $value) {
+                if (in_array($attribute, $attributes, true) && ($overwrite || ($stored[$target->key()][$attribute] ?? null) === null)) {
+                    $changes[] = [$attribute, $target->key(), $value];
+                }
+            }
+        }
+
+        foreach ($changes as [$attribute, $key, $value]) {
+            $this->changeDimensionalValue($attribute, $key, $value);
+        }
+
+        if ($relations) {
+            foreach ($this->dimensionalPivotRelationNames($from) as $relation) {
+                foreach ($this->dimensionalPivotRelation($relation)->storedCoordinateKeys() as $key) {
+                    $coordinate = Coordinate::fromKey($key);
+
+                    if (self::coordinateHasValues($coordinate, $from)) {
+                        $target = $coordinate;
+
+                        foreach ($to->values() as $dimension => $value) {
+                            $target = $target->with($dimension, $value);
+                        }
+
+                        $this->queueDimensionalRelationWrite(['copy', $relation, $key, $target->key(), $overwrite]);
+                    }
+                }
+            }
+        }
+
+        return $this;
+    }
+
+    /**
+     * Forget everything stored exactly at a context, so reads there fall
+     * back again: every value stored at a coordinate with all the given
+     * values, and, when the model is saved, the dimensional pivot
+     * relations' rows there. $wine->at(market: 'austria')->inheritAll()
+     * does the same.
+     *
+     * @param  array<string, string>|Coordinate  $at
+     */
+    public function inheritDimensionalValues(array|Coordinate $at): static
+    {
+        $at = app(DimensionRegistry::class)->coordinate($at);
+
+        if ($at->isEmpty()) {
+            throw new InvalidArgumentException('Inheriting needs the values of at least one dimension.');
+        }
+
+        foreach ($this->getDimensionalValues() as $key => $values) {
+            if (self::coordinateHasValues(Coordinate::fromKey($key), $at)) {
+                foreach (array_keys($values) as $attribute) {
+                    $this->changeDimensionalValue($attribute, $key, null);
+                }
+            }
+        }
+
+        foreach ($this->dimensionalPivotRelationNames($at) as $relation) {
+            $this->queueDimensionalRelationWrite(['inherit', $relation, $at->values()]);
+        }
+
+        return $this;
+    }
+
+    /**
+     * Whether the coordinate has every dimension of $values, with its value.
+     */
+    private static function coordinateHasValues(Coordinate $coordinate, Coordinate $values): bool
+    {
+        foreach ($values->values() as $dimension => $value) {
+            if (! $coordinate->has($dimension) || $coordinate->get($dimension) !== $value) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The dimensional pivot relations that vary by every dimension of the
+     * given values.
+     *
+     * @return list<string>
+     */
+    private function dimensionalPivotRelationNames(Coordinate $values): array
+    {
+        $names = [];
+
+        foreach ($this->getModelDimensions()->relations() as $relation) {
+            if (array_diff($values->dimensions(), $this->getModelDimensions()->relationDimensionsOf($relation)) !== []) {
+                continue;
+            }
+
+            $built = method_exists($this, $relation) ? $this->{$relation}() : null;
+
+            if ($built instanceof DimensionalBelongsToMany || $built instanceof DimensionalMorphToMany) {
+                $names[] = $relation;
+            }
+        }
+
+        return $names;
+    }
+
     /*
      | Persistence
      |
@@ -516,12 +802,13 @@ trait HasDimensions
      */
     public function save(array $options = []): bool
     {
-        if ($this->dimensionalChanges === [] && ! $this->hasListenersBeforeDimensionalWrite()) {
+        if ($this->dimensionalChanges === [] && ! $this->hasPendingDimensionalRelationWrites() && ! $this->hasListenersBeforeDimensionalWrite()) {
             return parent::save($options);
         }
 
         $before = $this->dimensionalStorageSnapshot();
         $logged = count($this->dimensionalWriteLog);
+        $relationWrites = count($this->dimensionalRelationWriteLog);
         $this->dimensionalSaveDepth++;
 
         try {
@@ -529,10 +816,16 @@ trait HasDimensions
         } catch (Throwable $exception) {
             $this->restoreAfterFailedDimensionalSave($before, $logged);
 
+            // Relation writes rolled back with the transaction: pending again.
+            foreach (array_reverse(array_splice($this->dimensionalRelationWriteLog, $relationWrites)) as $writes) {
+                $this->restorePendingDimensionalRelations($writes);
+            }
+
             throw $exception;
         } finally {
             if (--$this->dimensionalSaveDepth === 0) {
                 $this->dimensionalWriteLog = [];
+                $this->dimensionalRelationWriteLog = [];
                 $this->dimensionalOwnerLocked = false;
             }
         }
@@ -661,7 +954,7 @@ trait HasDimensions
             $this->dimensionalChanges = [];
 
             if (self::usesVariants()) {
-                $this->forgetVariants();
+                ModelVariants::forget($this);
             }
         }
 
@@ -669,12 +962,12 @@ trait HasDimensions
     }
 
     /**
-     * Deletes the model and the rows that hold its values in one
-     * transaction. A soft delete keeps them.
+     * Deletes the model with the rows that hold its values and its
+     * variants, in one transaction. A soft delete keeps them.
      */
     public function delete()
     {
-        if (! $this->exists || $this->dimensionalRowRelations() === []) {
+        if (! $this->exists || ($this->dimensionalRowRelations() === [] && ! self::usesVariants())) {
             return parent::delete();
         }
 
@@ -692,6 +985,12 @@ trait HasDimensions
      */
     protected function fireModelEvent($event, $halt = true)
     {
+        // Relations filled with fillDimensionalRelations() and the like are
+        // written once the model's row and values are, before "saved".
+        if ($event === 'saved' && $this->hasPendingDimensionalRelationWrites()) {
+            $this->dimensionalRelationWriteLog[] = $this->writePendingDimensionalRelations();
+        }
+
         if ($event === 'created' || $event === 'updated') {
             $this->dimensionalOwnerInserted = $event === 'created';
 
@@ -875,7 +1174,7 @@ trait HasDimensions
         }
 
         if (($target = $this->dimensionalVariantTarget($attribute, $at, $fallback)) !== null) {
-            $order = $this->variantOrderSql($query, $attribute, $target, $direction);
+            $order = app(ModelVariants::class)->orderSql($this, $query, $attribute, $target, $direction);
 
             if ($order === null) {
                 return;
@@ -1042,7 +1341,7 @@ trait HasDimensions
     private function readDimensionalValue(string $attribute, Coordinate $coordinate): mixed
     {
         if (self::usesVariants() && $this->exists && ! $this->hasUnsavedDimensionalValue($attribute)) {
-            [$served, $source] = $this->variantSource($attribute, $coordinate);
+            [$served, $source] = app(ModelVariants::class)->source($this, $attribute, $coordinate);
 
             if ($served) {
                 return $source === null ? null : $this->dimensionalValue($attribute, $source);
@@ -1100,6 +1399,9 @@ trait HasDimensions
 
     private function beginDimensionalWrite(): void
     {
+        $this->lastDimensionalChanges = [];
+        $this->dimensionalWriteBefore = [];
+
         if ($this->dimensionalChanges === []) {
             $this->dimensionalWrite = null;
 
@@ -1108,6 +1410,12 @@ trait HasDimensions
 
         $this->dimensionalWrite = $this->dimensionalChanges;
         $this->dimensionalWriteStored = false;
+
+        foreach ($this->dimensionalWrite as $coordinate => $values) {
+            foreach (array_keys($values) as $attribute) {
+                $this->dimensionalWriteBefore[$coordinate][$attribute] = $this->storedDimensionalValue($attribute, $coordinate);
+            }
+        }
 
         $this->prepareDimensionalWrite($this->dimensionalWrite);
     }
@@ -1123,6 +1431,12 @@ trait HasDimensions
 
         $this->writeDimensionalValues($changes);
         $this->dimensionalValuesWritten($changes);
+
+        foreach ($changes as $coordinate => $values) {
+            foreach ($values as $attribute => $value) {
+                $this->lastDimensionalChanges[$coordinate][$attribute] = [$this->dimensionalWriteBefore[$coordinate][$attribute] ?? null, $value];
+            }
+        }
 
         // No listener ran since beginDimensionalWrite(), so every change
         // written is still pending with the same value.
@@ -1148,7 +1462,7 @@ trait HasDimensions
     private function dimensionalValuesWritten(array $changes): void
     {
         if (self::usesVariants()) {
-            $this->materializeVariants($changes);
+            app(ModelVariants::class)->materialize($this, $changes);
         }
     }
 
@@ -1159,7 +1473,7 @@ trait HasDimensions
     private function dimensionalModelDeleting(): void
     {
         if (self::usesVariants() && (! method_exists($this, 'isForceDeleting') || $this->isForceDeleting())) {
-            $this->deleteVariants();
+            app(ModelVariants::class)->delete($this);
         }
     }
 
@@ -1343,6 +1657,9 @@ trait HasDimensions
      */
     private function restoreAfterFailedDimensionalSave(array $before, int $logged): void
     {
+        // A failed save wrote nothing.
+        $this->lastDimensionalChanges = [];
+
         $dimensional = DeclarationReader::of(static::class)->attributes;
 
         $this->attributes = array_replace(array_diff_key($this->attributes, $dimensional), $before['attributes']);
@@ -1443,7 +1760,7 @@ trait HasDimensions
      */
     private function dimensionalVariantTarget(string $attribute, array|Coordinate $at, bool $fallback): ?array
     {
-        return $fallback && self::usesVariants() ? $this->variantQueryTarget($attribute, $at) : null;
+        return $fallback && self::usesVariants() ? app(ModelVariants::class)->queryTarget($this, $attribute, $at) : null;
     }
 
     /**
@@ -1465,18 +1782,18 @@ trait HasDimensions
             throw new InvalidArgumentException("Unsupported dimensional query operator [{$operator}].");
         }
 
-        if (str_contains($operator, 'ilike') && $query->getConnection()->getDriverName() !== 'pgsql') {
+        if (str_contains($operator, 'ilike') && $query->getModel()->getConnection()->getDriverName() !== 'pgsql') {
             throw new InvalidArgumentException("Operator [{$operator}] is only supported on PostgreSQL.");
         }
 
         if (($target = $this->dimensionalVariantTarget($attribute, $at, $fallback)) !== null) {
             [$condition, $bindings] = $value === null
-                ? $this->variantConditionSql($query, $attribute, $target, '{column} is not null', [], match ($operator) {
+                ? app(ModelVariants::class)->conditionSql($this, $query, $attribute, $target, '{column} is not null', [], match ($operator) {
                     '=' => true,
                     '!=', '<>' => false,
                     default => throw new InvalidArgumentException("Operator [{$operator}] cannot be compared with null."),
                 })
-                : $this->variantConditionSql($query, $attribute, $target, "{column} {$operator} ?", [self::dimensionalOperand($operator, $value)]);
+                : app(ModelVariants::class)->conditionSql($this, $query, $attribute, $target, "{column} {$operator} ?", [self::dimensionalOperand($operator, $value)]);
 
             $query->whereRaw($condition, $bindings, $boolean);
 
@@ -1534,7 +1851,7 @@ trait HasDimensions
 
         $operands = array_values(array_unique($operands, SORT_REGULAR));
         [$condition, $bindings] = $sql === null
-            ? $this->variantConditionSql($query, $attribute, $target, '{column} '.($not ? 'not in' : 'in').' ('.implode(', ', array_fill(0, count($operands), '?')).')', $operands)
+            ? app(ModelVariants::class)->conditionSql($this, $query, $attribute, $target, '{column} '.($not ? 'not in' : 'in').' ('.implode(', ', array_fill(0, count($operands), '?')).')', $operands)
             : $this->compareDimensionalInSql($query, $sql, $operands, $not);
 
         $query->whereRaw($condition, $bindings, $boolean);

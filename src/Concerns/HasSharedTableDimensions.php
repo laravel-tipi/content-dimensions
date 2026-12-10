@@ -190,7 +190,7 @@ trait HasSharedTableDimensions
 
     protected function dimensionalKeySql(Builder $query, array $value, bool $integer): array
     {
-        return [(new JsonValueSql($query->getConnection()))->key($value[0], $integer), $value[1]];
+        return [(new JsonValueSql($query->getModel()->getConnection()))->key($value[0], $integer), $value[1]];
     }
 
     /**
@@ -198,17 +198,17 @@ trait HasSharedTableDimensions
      */
     protected function compareDimensionalSql(Builder $query, array $value, string $operator, string|int|float $operand): array
     {
-        return (new JsonValueSql($query->getConnection()))->compare($value, $operator, $operand);
+        return (new JsonValueSql($query->getModel()->getConnection()))->compare($value, $operator, $operand);
     }
 
     protected function compareDimensionalInSql(Builder $query, array $value, array $operands, bool $not): array
     {
-        return (new JsonValueSql($query->getConnection()))->compareIn($value, $operands, $not);
+        return (new JsonValueSql($query->getModel()->getConnection()))->compareIn($value, $operands, $not);
     }
 
     protected function orderDimensionalSql(Builder $query, array $value, string $direction): array
     {
-        return (new JsonValueSql($query->getConnection()))->order($value, $direction);
+        return (new JsonValueSql($query->getModel()->getConnection()))->order($value, $direction);
     }
 
     /**
@@ -230,7 +230,7 @@ trait HasSharedTableDimensions
      */
     private function sharedDimensionalValueSql(Builder $query, string $attribute, array $candidates, bool $raw): array
     {
-        $connection = $query->getConnection();
+        $connection = $query->getModel()->getConnection();
         $grammar = $query->getQuery()->getGrammar();
         $sql = new JsonValueSql($connection);
         $relation = $this->dimensionalValues();

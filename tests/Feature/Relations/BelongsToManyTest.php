@@ -260,6 +260,19 @@ it('marks a market explicitly empty with sync([])', function (string $class): vo
         ->and(dimensions()->within(['market' => 'usa'], static fn () => paths(reload($wine)->media)))->toBe(['default/images', 'default/videos']);
 })->with('storages');
 
+it('keeps the empty mark when nothing is synced without detaching', function (string $class): void {
+    $wine = wine(class: $class);
+    attachMedia($wine, ['default' => ['images']]);
+    $wine->media()->at(['market' => 'germany'])->sync([]);
+
+    $changes = $wine->media()->at(['market' => 'germany'])->syncWithoutDetaching([]);
+
+    useMarket('germany');
+
+    expect($changes)->toBe(['attached' => [], 'detached' => [], 'updated' => []])
+        ->and(reload($wine)->media)->toBeEmpty();
+})->with('storages');
+
 it('marks one collection empty while the others fall back', function (string $class): void {
     $wine = wine(class: $class);
     attachMedia($wine, ['default' => ['images', 'videos']]);

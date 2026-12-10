@@ -37,6 +37,7 @@ interface DimensionalModel
      * The model seen at the given values: $wine->at(market: 'germany')->volume.
      *
      * @param  array<string, string>|Coordinate|string  ...$at  Named values, or one array or Coordinate.
+     * @return DimensionalScope<Model&DimensionalModel>
      */
     public function at(array|Coordinate|string ...$at): DimensionalScope;
 
@@ -97,6 +98,68 @@ interface DimensionalModel
     public function fillDimensionalValues(array $values): static;
 
     /**
+     * One attribute's values, as stored and changed: coordinate key => value.
+     *
+     * @return array<string, mixed>
+     */
+    public function getDimensionalValuesOf(string $attribute): array;
+
+    /**
+     * The contexts, of those given, where the attribute has no value of its
+     * own.
+     *
+     * @param  iterable<array<string, string>|Coordinate>  $contexts
+     * @return list<Coordinate>
+     */
+    public function missingDimensionalValues(string $attribute, iterable $contexts): array;
+
+    /**
+     * What the last save wrote: coordinate key => attribute => [before, after].
+     *
+     * @return array<string, array<string, array{0: mixed, 1: mixed}>>
+     */
+    public function getDimensionalChanges(): array;
+
+    /**
+     * Values keyed by attribute, then coordinate key; merges.
+     *
+     * @param  array<string, array<string, mixed>>  $attributes
+     */
+    public function fillDimensionalAttributes(array $attributes): static;
+
+    /**
+     * Replace one attribute's values: the coordinates given are set, the
+     * others forgotten.
+     *
+     * @param  array<string, mixed>  $values  Coordinate key => value.
+     */
+    public function syncDimensionalValues(string $attribute, array $values): static;
+
+    /**
+     * Copy the values stored at one context to another.
+     *
+     * @param  array<string, string>|Coordinate  $from
+     * @param  array<string, string>|Coordinate  $to
+     * @param  list<string>|null  $attributes
+     */
+    public function copyDimensionalValues(array|Coordinate $from, array|Coordinate $to, ?array $attributes = null, bool $overwrite = false, bool $relations = false): static;
+
+    /**
+     * Forget everything stored exactly at a context, so reads there fall back.
+     *
+     * @param  array<string, string>|Coordinate  $at
+     */
+    public function inheritDimensionalValues(array|Coordinate $at): static;
+
+    /**
+     * Dimensional pivot relations to sync when the model is saved: relation
+     * => coordinate key => related ids.
+     *
+     * @param  array<string, array<string, array<array-key, mixed>>>  $relations
+     */
+    public function fillDimensionalRelations(array $relations): static;
+
+    /**
      * Read, decide and write without lost updates.
      *
      * @template TReturn
@@ -117,7 +180,7 @@ interface DimensionalModel
      * SQL yielding the attribute's value at the current coordinate, with
      * fallback, typed as a key.
      *
-     * @param  Builder<Model>  $query
+     * @param  Builder<*>  $query
      * @return array{0: string, 1: list<mixed>}
      *
      * @internal Used by dimensional belongs-to relations.

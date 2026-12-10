@@ -152,3 +152,17 @@ it('writes nothing when the save fails', function (): void {
     expect(variantRows($wine, 'locale')['en'])->toBe(['name' => 'Saperavi', 'name_src' => 'locale:en'])
         ->and(reload($wine)->getDimensionalValue('name', ['locale' => 'en']))->toBe('Saperavi');
 });
+
+it('materializes what is stored, not what a stale copy holds', function (string $class): void {
+    $wine = wine(['locale:en' => ['name' => 'Saperavi'], 'locale:en|market:default' => ['bottle_name' => 'Classic']], class: $class);
+    $stale = reload($wine);
+    $stale->getDimensionalValues();
+
+    // Another process changes bottle_name meanwhile.
+    reload($wine)->setDimensionalValue('bottle_name', ['market' => 'default', 'locale' => 'en'], 'Reserve')->save();
+
+    // The stale copy changes another attribute of the same variants table.
+    $stale->setDimensionalValue('back_label', ['market' => 'default', 'locale' => 'en'], 'Dry')->save();
+
+    expect(variantRows($wine, 'locale,market')['en|default'])->toMatchArray(['bottle_name' => 'Reserve']);
+})->with('variant storages');

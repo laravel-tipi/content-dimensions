@@ -9,6 +9,7 @@ use Tipi\ContentDimensions\Tests\Fixtures\Models\VariantJsonWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\VariantSharedWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\VariantWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\Wine;
+use Tipi\ContentDimensions\Variants\VariantColumn;
 use Tipi\ContentDimensions\Variants\VariantRegistry;
 use Tipi\DbSchema\SchemaRegistry;
 
@@ -70,7 +71,7 @@ it('registers the generated schemas with db-schema', function (): void {
     $generated = array_values(array_filter($classes, static fn (string $class): bool => str_starts_with($class, 'Tipi\\ContentDimensions\\Generated\\')));
 
     expect($classes)->toContain(DimensionValueSchema::class)
-        ->and($generated)->toHaveCount(9)
+        ->and($generated)->toHaveCount(15)
         ->and(implode(' ', $generated))->toContain('\\WineLocaleVariants_', '\\WineLocaleMarketVariants_', '\\WineMarketVariants_', '\\JsonWineLocaleVariants_');
 });
 
@@ -98,3 +99,18 @@ it('creates the tables with schema:generate', function (): void {
         ->and($indexes->firstWhere('name', 'wine_locale_variants_name')['columns'])->toBe(['locale_id', 'name', 'variant_wine_id'])
         ->and($indexes->firstWhere('name', 'wine_locale_variants_owner')['columns'])->toBe(['variant_wine_id']);
 });
+
+it('maps casts to copied columns', function (?string $cast, ?array $column): void {
+    $mapped = VariantColumn::forCast($cast);
+
+    expect($mapped === null ? null : [$mapped->type, $mapped->length, $mapped->precision, $mapped->scale])->toBe($column);
+})->with([
+    'no cast' => [null, ['string', 255, null, null]],
+    'string:500' => ['string:500', ['string', 500, null, null]],
+    'integer' => ['integer', ['bigInteger', null, null, null]],
+    'decimal:2' => ['decimal:2', ['decimal', null, 20, 2]],
+    'boolean' => ['boolean', ['boolean', null, null, null]],
+    'datetime' => ['datetime', ['dateTime', null, null, null]],
+    'array: not copyable' => ['array', null],
+    'string:0: not a length' => ['string:0', null],
+]);

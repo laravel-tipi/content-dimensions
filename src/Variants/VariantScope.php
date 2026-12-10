@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Scope;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Query\JoinClause;
 
 /**
  * The global scope of HasVariants models, applied when a query runs (so an
@@ -23,6 +24,9 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * context (still loading their variants).
  *
  * @internal
+ */
+/**
+ * @implements Scope<Model>
  */
 final class VariantScope implements Scope
 {
@@ -47,8 +51,9 @@ final class VariantScope implements Scope
                 continue;
             }
 
-            if (self::innerJoined($builder, "{$table->name} as {$table->alias($key)}")) {
-                // Sorting joined the table already, which finds only models with a row.
+            if (self::joinInner($builder, "{$table->name} as {$table->alias($key)}")) {
+                // Sorting joined the table: as an inner join, it finds only
+                // the models with a row there.
                 continue;
             }
 
@@ -58,10 +63,22 @@ final class VariantScope implements Scope
         }
     }
 
-    private static function innerJoined(Builder $builder, string $table): bool
+    /**
+     * Make the query's join of the table an inner join, on this copy of the
+     * query only. False when the query doesn't join it.
+     *
+     * @param  Builder<*>  $builder
+     */
+    private static function joinInner(Builder $builder, string $table): bool
     {
-        foreach ($builder->getQuery()->joins ?? [] as $join) {
-            if ($join->table === $table && $join->type === 'inner') {
+        $query = $builder->getQuery();
+
+        foreach ($query->joins ?? [] as $index => $join) {
+            if ($join instanceof JoinClause && $join->table === $table) {
+                $inner = clone $join;
+                $inner->type = 'inner';
+                $query->joins[$index] = $inner;
+
                 return true;
             }
         }
@@ -73,6 +90,9 @@ final class VariantScope implements Scope
      * Group the fetched models for loading. Registered on the query itself:
      * Eloquent runs the after-query callbacks of the query, not of the
      * copy its scopes are applied to.
+     */
+    /**
+     * @param  Builder<*>  $builder
      */
     public function extend(Builder $builder): void
     {

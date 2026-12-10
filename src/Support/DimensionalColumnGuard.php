@@ -19,6 +19,9 @@ use Tipi\ContentDimensions\Exceptions\DimensionalColumnQueryException;
  * Registered as a global scope, so it sees every clause just before the
  * query runs. withoutGlobalScope(DimensionalColumnGuard::class) skips it.
  */
+/**
+ * @implements Scope<Model>
+ */
 final class DimensionalColumnGuard implements Scope
 {
     public function apply(Builder $builder, Model $model): void

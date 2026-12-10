@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Tipi\ContentDimensions\Concerns\LoadsDimensionalRows;
 use Tipi\ContentDimensions\Config\VariantsConfig;
+use Tipi\ContentDimensions\Contracts\DimensionalModel;
 use Tipi\ContentDimensions\Variants\Materializer;
 use Tipi\ContentDimensions\Variants\VariantScope;
 use Tipi\ContentDimensions\Variants\VariantStates;
@@ -35,7 +36,8 @@ final class RebuildVariantsCommand extends Command
 
     public function handle(VariantsConfig $config, Materializer $materializer, VariantStates $states): int
     {
-        $models = $this->argument('models') ?: $config->models;
+        $given = $this->argument('models');
+        $models = is_array($given) && $given !== [] ? $given : $config->models;
         $chunk = max(1, (int) $this->option('chunk'));
 
         foreach ($models as $class) {
@@ -58,7 +60,7 @@ final class RebuildVariantsCommand extends Command
             }
 
             $query->chunkById($chunk, function ($models) use ($materializer, &$count): void {
-                $materializer->rebuild($models->all());
+                $materializer->rebuild(array_values(array_filter($models->all(), static fn (Model $model): bool => $model instanceof DimensionalModel)));
                 $count += $models->count();
             }, $model->getKeyName());
 

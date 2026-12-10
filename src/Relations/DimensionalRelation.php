@@ -28,6 +28,13 @@ interface DimensionalRelation
     public function getReadCoordinate(): Coordinate;
 
     /**
+     * The related models (or model) read at the coordinate, with fallback.
+     *
+     * @return mixed
+     */
+    public function getResults();
+
+    /**
      * Read and write at the given values (the current values filling the
      * rest) instead of the current coordinate.
      *

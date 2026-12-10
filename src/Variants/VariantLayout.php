@@ -93,6 +93,11 @@ final readonly class VariantLayout
         }
 
         $base = Str::singular($model->getTable());
+        $owner = $model->getForeignKey();
+
+        if ($owner === '') {
+            throw InvalidDimensionalModelException::invalidDeclaration($class, 'its foreign key name is empty');
+        }
         $tables = [];
 
         ksort($grouped);
@@ -101,13 +106,13 @@ final readonly class VariantLayout
             $name = $base.'_'.implode('_', $group['dimensions']).'_variants';
 
             if (strlen($name) > 64) {
-                throw InvalidDimensionalModelException::invalidDeclaration($class, "its variants table name [{$name}] is longer than 64 characters");
+                throw InvalidDimensionalModelException::invalidDeclaration($class, "its variants table name [{$name}] is longer than the 64 characters databases allow: it is the singular of the model's table, its dimensions and \"variants\"; use a shorter table name");
             }
 
             $tables[$set] = new VariantTable(
                 name: $name,
                 connection: $model->getConnectionName(),
-                ownerColumn: $model->getForeignKey(),
+                ownerColumn: $owner,
                 ownerKey: OwnerKey::of($model),
                 ownerTable: $model->getTable(),
                 ownerKeyName: $model->getKeyName(),
@@ -158,8 +163,12 @@ final readonly class VariantLayout
                     foreach ($found->newInstance()->attributes as $key => $value) {
                         $name = is_int($key) ? $value : $key;
 
-                        if (! is_string($name) || ! is_string($value) || ($kind === 'Required' && ! is_int($key))) {
-                            throw InvalidDimensionalModelException::invalidDeclaration($class, "#[{$kind}] must list attribute names".($kind === 'Required' ? '' : ', or names => casts'));
+                        if ($attribute === Required::class && ! is_int($key)) {
+                            throw InvalidDimensionalModelException::invalidDeclaration($class, '#[Required] must list attribute names');
+                        }
+
+                        if (! is_string($name) || ! is_string($value)) {
+                            throw InvalidDimensionalModelException::invalidDeclaration($class, "#[{$kind}] must list attribute names, or names => casts");
                         }
 
                         $declared[$kind][] = $name;

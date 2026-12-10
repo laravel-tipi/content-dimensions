@@ -14,6 +14,7 @@ use Tipi\ContentDimensions\Tests\Fixtures\Models\OverriddenLocaleFirstWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\OverriddenWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\Wine;
 use Tipi\ContentDimensions\Tests\Fixtures\Resolvers\BrokenResolver;
+use Tipi\ContentDimensions\Tests\Fixtures\Resolvers\EmptyResolver;
 use Tipi\ContentDimensions\Tests\Fixtures\Resolvers\ExactOnlyResolver;
 
 const MARKET_FIRST = [
@@ -177,4 +178,8 @@ it('is deterministic', function (): void {
 
 it('rejects resolvers that do not return coordinates', function (): void {
     dimensions()->model((new #[Marketable(['volume'])] #[FallbackResolver(BrokenResolver::class)] class {})::class)->candidates('volume');
-})->throws(InvalidDimensionalModelException::class, 'must return a list of coordinates');
+})->throws(InvalidDimensionalModelException::class, 'must return a non-empty list of coordinates');
+
+it('rejects resolvers that return no candidates', function (): void {
+    dimensions()->model((new #[Marketable(['volume'])] #[FallbackResolver(EmptyResolver::class)] class {})::class)->candidates('volume');
+})->throws(InvalidDimensionalModelException::class, 'must return a non-empty list of coordinates');

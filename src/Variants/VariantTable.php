@@ -21,9 +21,10 @@ final readonly class VariantTable
     /**
      * The longest coordinate key a pointer column holds.
      */
-    public const int POINTER_LENGTH = 191;
+    public const int POINTER_LENGTH = 255;
 
     /**
+     * @param  non-empty-string  $ownerColumn
      * @param  non-empty-list<string>  $dimensions  The dimension keys, sorted.
      * @param  non-empty-list<string>  $attributes
      * @param  array<string, VariantColumn>  $copied  Attribute => its value column.
@@ -62,13 +63,16 @@ final readonly class VariantTable
         return isset($this->copied[$attribute]);
     }
 
+    /**
+     * @return non-empty-string
+     */
     public static function contextColumn(string $dimension): string
     {
         return "{$dimension}_id";
     }
 
     /**
-     * @return list<string>
+     * @return list<non-empty-string>
      */
     public function contextColumns(): array
     {
@@ -83,7 +87,7 @@ final readonly class VariantTable
     /**
      * The primary key: the context, then the owner.
      *
-     * @return list<string>
+     * @return non-empty-list<non-empty-string>
      */
     public function primaryKey(): array
     {

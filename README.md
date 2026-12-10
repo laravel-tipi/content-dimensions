@@ -210,6 +210,47 @@ $wine->fillDimensionalValues([
 $wine->save();                                       // model and values in one transaction
 ```
 
+For forms and APIs, values can also come keyed by attribute, and one
+attribute's values can be replaced as a whole:
+
+```php
+$wine->fillDimensionalAttributes([
+    'name'          => ['locale:en' => 'Saperavi', 'locale:de' => 'Saperawi'],
+    'bottle_volume' => ['market:default' => 750],
+]);
+$wine->syncDimensionalValues('name', ['locale:en' => 'Saperavi']);   // other locales' names are forgotten
+$wine->getDimensionalValuesOf('name');                               // the same shape back
+```
+
+Dimensional pivot relations can be filled before saving. `save()` writes them
+in its transaction, together with the model and its values:
+
+```php
+$wine->fill($columns)
+    ->fillDimensionalAttributes($values)
+    ->fillDimensionalRelations(['media' => ['market:default' => [1, 2], 'market:russia' => []]])
+    ->save();
+```
+
+To start one context from another, or reset one so it falls back again:
+
+```php
+$wine->copyDimensionalValues(from: ['locale' => 'de'], to: ['locale' => 'de-AT'], relations: true)->save();
+$wine->at(market: 'austria')->inheritAll()->save();                  // values and pivot relations there
+$wine->media()->at(['market' => 'austria'])->copyFrom(['market' => 'germany']);
+```
+
+A value counts as "at" a context when its coordinate has all the given
+values: `['locale' => 'de']` covers `name` at `locale:de` and `bottle_name`
+at `locale:de|market:germany` alike. Values already at the target are kept,
+unless you pass `overwrite: true`.
+
+After a save, `getDimensionalChanges()` tells what it wrote, as coordinate →
+attribute → [before, after]. "saved" listeners see it too, for audit logs,
+search indexes and caches. To find what's still missing,
+`missingDimensionalValues('name', [['locale' => 'ka'], ['locale' => 'de']])`
+returns the contexts without a value of their own.
+
 A dimension that doesn't allow implicit writes (a market, say) makes every
 write name its value explicitly; otherwise `ImplicitWriteNotAllowedException`
 is thrown.
@@ -229,6 +270,20 @@ Validate a `fillDimensionalValues()` payload's shape with the
 'values' => ['required', new DimensionalValues(Wine::class)],
 'values.*.name' => ['nullable', 'string', 'max:255'],
 ```
+
+## Renaming a dimension value
+
+When a market or locale is renamed or merged, move everything stored at the
+old value:
+
+```sh
+php artisan content-dimensions:rename-value market dach-old dach --model="App\Models\Wine"
+```
+
+It checks every model first, and stops without changing anything if values
+exist at both values, unless `--merge` keeps those at the new value.
+`--dry-run` only reports. Values and pivot relation rows move, and variants
+follow. Other relations' coordinate columns are listed for you to update.
 
 ## Querying
 
@@ -282,7 +337,7 @@ there shows, in tables derived from the model's declarations.
 
 ```php
 #[Indexed(['name', 'bottle_volume' => 'integer'])]   // filtered and sorted by: copied and indexed
-#[Copied(['short_description'])]                     // copied, not indexed
+#[Copied(['short_description' => 'string:500'])]    // copied, not indexed (string:500: a longer column)
 #[Required(['name'])]                                // no name in a locale → the wine doesn't exist there
 class Wine extends Model implements DimensionalModel
 {
@@ -326,6 +381,7 @@ eagerly in any case.
 ## Testing
 
 ```sh
+composer check                # formatting, static analysis, SQLite
 composer test                 # SQLite
 docker compose up -d --wait   # MySQL 8.4, PostgreSQL 15 and 18
 composer test:mysql

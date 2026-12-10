@@ -7,6 +7,7 @@ namespace Tipi\ContentDimensions\Variants;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Tipi\DbSchema\Schema;
 
 /**
  * Writes the laravel-tipi/db-schema class of each variants table from the
@@ -29,7 +30,7 @@ final readonly class SchemaGenerator
     /**
      * Generate, load and name the schema class of each table.
      *
-     * @return list<class-string>
+     * @return list<class-string<Schema>>
      */
     public function classes(VariantLayout $layout): array
     {
@@ -44,7 +45,7 @@ final readonly class SchemaGenerator
 
     /**
      * @param  class-string  $model
-     * @return class-string
+     * @return class-string<Schema>
      */
     private function load(VariantTable $table, string $model): string
     {
@@ -53,7 +54,7 @@ final readonly class SchemaGenerator
         $class = $prefix.'_'.substr(hash('sha256', $body), 0, 12);
         $qualified = self::NAMESPACE.'\\'.$class;
 
-        if (class_exists($qualified, false)) {
+        if (is_subclass_of($qualified, Schema::class)) {
             return $qualified;
         }
 
@@ -74,7 +75,7 @@ final readonly class SchemaGenerator
 
         require_once $path;
 
-        if (! class_exists($qualified, false)) {
+        if (! is_subclass_of($qualified, Schema::class)) {
             throw new RuntimeException("The generated schema [{$path}] does not declare [{$qualified}].");
         }
 

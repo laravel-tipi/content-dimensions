@@ -8,6 +8,10 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
+use Tipi\ContentDimensions\Coordinate;
+use Tipi\ContentDimensions\DimensionRegistry;
+use Tipi\ContentDimensions\Exceptions\InvalidCoordinateException;
 use Tipi\ContentDimensions\Exceptions\InvalidDimensionalModelException;
 use Tipi\ContentDimensions\Relations\DimensionalBelongsTo;
 use Tipi\ContentDimensions\Relations\DimensionalBelongsToMany;
@@ -63,6 +67,16 @@ trait HasDimensionalRelations
      * The table holding the coordinate of the through relation being built.
      */
     private string $buildingCoordinateOn = 'far';
+
+    /**
+     * Relation writes the next save performs, in order: [sync, relation,
+     * coordinate key, ids], [copy, relation, from key, to key, overwrite]
+     * or [inherit, relation, coordinate attributes]. Plain data, so the
+     * model stays serializable.
+     *
+     * @var list<array{0: string, 1: string, 2: mixed, 3?: mixed, 4?: bool}>
+     */
+    protected array $pendingDimensionalRelationWrites = [];
 
     /**
      * A many-to-many relation whose pivot table has a "coordinate" column
@@ -312,6 +326,158 @@ trait HasDimensionalRelations
 
         /** @var DimensionalHasOneThrough<TRelatedModel, TIntermediateModel, $this> */
         return $this->buildDimensionalRelation($relation, fn (): Relation => $this->hasOneThrough($related, $through, $firstKey, $secondKey, $localKey, $secondLocalKey));
+    }
+
+    /**
+     * Dimensional pivot relations to sync when the model is saved, in the
+     * save's transaction: relation => coordinate key => related ids (or
+     * ids => pivot values). An empty list detaches everything there, or
+     * marks it explicitly empty on relations withEmptyMarkers().
+     *
+     *     $wine->fillDimensionalRelations(['media' => ['market:default' => [1, 2], 'market:russia' => []]])->save();
+     *
+     * @param  array<string, array<string, array<array-key, mixed>>>  $relations
+     *
+     * @throws InvalidDimensionalModelException
+     * @throws InvalidCoordinateException
+     */
+    public function fillDimensionalRelations(array $relations): static
+    {
+        $writes = [];
+
+        foreach ($relations as $relation => $coordinates) {
+            $relation = (string) $relation;
+            $this->dimensionalPivotRelation($relation);
+
+            if (! is_array($coordinates)) {
+                throw new InvalidArgumentException("Values of relation [{$relation}] must be an array keyed by coordinate.");
+            }
+
+            foreach ($coordinates as $key => $ids) {
+                if (! is_array($ids)) {
+                    throw new InvalidArgumentException("Related ids of [{$relation}] at [{$key}] must be an array.");
+                }
+
+                $writes[] = ['sync', $relation, $this->dimensionalRelationCoordinateKey($relation, (string) $key), $ids];
+            }
+        }
+
+        array_push($this->pendingDimensionalRelationWrites, ...$writes);
+
+        return $this;
+    }
+
+    /**
+     * Whether the next save writes dimensional relations.
+     */
+    public function hasPendingDimensionalRelationWrites(): bool
+    {
+        return $this->pendingDimensionalRelationWrites !== [];
+    }
+
+    /**
+     * Queue a relation write for the next save.
+     *
+     * @param  array{0: string, 1: string, 2: mixed, 3?: mixed, 4?: bool}  $write
+     *
+     * @internal Used by HasDimensions.
+     */
+    protected function queueDimensionalRelationWrite(array $write): void
+    {
+        $this->pendingDimensionalRelationWrites[] = $write;
+    }
+
+    /**
+     * Perform the queued relation writes. Called by the save, in its
+     * transaction, before its "saved" listeners run.
+     *
+     * @return list<array{0: string, 1: string, 2: mixed, 3?: mixed, 4?: bool}> The writes performed, to queue again if the save fails.
+     */
+    protected function writePendingDimensionalRelations(): array
+    {
+        $writes = $this->pendingDimensionalRelationWrites;
+        $this->pendingDimensionalRelationWrites = [];
+
+        foreach ($writes as $write) {
+            $relation = $write[1];
+
+            match ($write[0]) {
+                'sync' => $this->dimensionalPivotRelation($relation)->at(Coordinate::fromKey((string) $write[2]))->sync($write[3] ?? []),
+                'copy' => $this->dimensionalPivotRelation($relation)->at(Coordinate::fromKey((string) ($write[3] ?? '')))->copyFrom(Coordinate::fromKey((string) $write[2]), $write[4] ?? false),
+                default => $this->inheritDimensionalRelationAt($relation, is_array($write[2]) ? $write[2] : []),
+            };
+
+            $this->unsetRelation($relation);
+        }
+
+        return $writes;
+    }
+
+    /**
+     * Put writes back in front of the queue, after a failed save.
+     *
+     * @param  list<array{0: string, 1: string, 2: mixed, 3?: mixed, 4?: bool}>  $writes
+     */
+    protected function restorePendingDimensionalRelations(array $writes): void
+    {
+        $this->pendingDimensionalRelationWrites = [...$writes, ...$this->pendingDimensionalRelationWrites];
+    }
+
+    /**
+     * Inherit the relation at every coordinate it has rows at that has all
+     * the given values.
+     *
+     * @param  array<string, string>  $values
+     */
+    private function inheritDimensionalRelationAt(string $relation, array $values): void
+    {
+        $pivot = $this->dimensionalPivotRelation($relation);
+
+        foreach ($pivot->storedCoordinateKeys() as $key) {
+            $coordinate = Coordinate::fromKey($key);
+
+            if (array_intersect_assoc($coordinate->values(), $values) === $values) {
+                $this->dimensionalPivotRelation($relation)->at($coordinate)->inherit();
+            }
+        }
+    }
+
+    /**
+     * The canonical key of a coordinate of the relation: exactly its
+     * dimensions.
+     *
+     * @throws InvalidCoordinateException
+     */
+    private function dimensionalRelationCoordinateKey(string $relation, string $key): string
+    {
+        $coordinate = app(DimensionRegistry::class)->coordinate(Coordinate::fromKey($key));
+        $dimensions = $this->getModelDimensions()->relationDimensionsOf($relation);
+        sort($dimensions);
+
+        if ($coordinate->dimensions() !== $dimensions) {
+            throw InvalidCoordinateException::mismatch(static::class, $relation, $coordinate->key(), $this->getModelDimensions()->relationDimensionsOf($relation));
+        }
+
+        return $coordinate->key();
+    }
+
+    /**
+     * A dimensional pivot relation, the only kind relation writes support.
+     *
+     * @return DimensionalBelongsToMany<Model, $this>|DimensionalMorphToMany<Model, $this>
+     *
+     * @throws InvalidDimensionalModelException
+     */
+    private function dimensionalPivotRelation(string $relation): DimensionalBelongsToMany|DimensionalMorphToMany
+    {
+        $this->getModelDimensions()->relationDimensionsOf($relation);
+        $built = method_exists($this, $relation) ? $this->{$relation}() : null;
+
+        if (! $built instanceof DimensionalBelongsToMany && ! $built instanceof DimensionalMorphToMany) {
+            throw InvalidDimensionalModelException::invalidDeclaration(static::class, "[{$relation}] is not a dimensional belongs-to-many or morph-to-many relation: only those can be filled, copied or inherited");
+        }
+
+        return $built;
     }
 
     /**

@@ -47,6 +47,9 @@ jobs:
       - name: Check formatting
         run: composer format:test
 
+      - name: Static analysis
+        run: composer analyse
+
       - name: Run tests
         run: vendor/bin/pest $PEST_GUARDS
 

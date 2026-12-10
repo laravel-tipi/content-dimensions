@@ -28,12 +28,17 @@ final readonly class VariantColumn
     /**
      * The column for a cast, or null when values of the cast can't be
      * copied into a column (arrays, JSON, objects, encrypted and custom
-     * casts): such attributes are pointed.
+     * casts). Besides Eloquent's casts, "string:500" gives a string column
+     * of that length (the default is 255).
      */
     public static function forCast(?string $cast): ?self
     {
         if ($cast === null || $cast === 'string') {
             return new self('string', length: self::STRING_LENGTH);
+        }
+
+        if (preg_match('/^string:([1-9]\d{0,4})$/', $cast, $match) === 1) {
+            return new self('string', length: (int) $match[1]);
         }
 
         if (preg_match('/^decimal:(\d+)$/', $cast, $match) === 1) {

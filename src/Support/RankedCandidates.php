@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tipi\ContentDimensions\Support;
 
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\Grammars\PostgresGrammar;
 
 /**
  * Narrows a correlated subquery over one model's rows to the rows at the
@@ -37,7 +38,7 @@ final class RankedCandidates
             .implode(' ', array_map(static fn (int $rank): string => "when ? then {$rank}", array_keys($candidates)))
             .' end';
 
-        if ($query->getConnection()->getDriverName() === 'pgsql') {
+        if ($query->getGrammar() instanceof PostgresGrammar) {
             $query->whereRaw("{$rank} is not null", $candidates);
         } else {
             $query->whereIn($coordinate, $candidates);

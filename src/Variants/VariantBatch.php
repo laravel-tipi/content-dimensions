@@ -63,7 +63,9 @@ final class VariantBatch
      */
     public static function forget(Model $model): void
     {
-        unset(self::$batches[$model]);
+        if (self::$batches !== null) {
+            unset(self::$batches[$model]);
+        }
     }
 
     /**

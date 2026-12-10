@@ -10,9 +10,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use LogicException;
 use Stringable;
+use Tipi\ContentDimensions\Concerns\LoadsDimensionalRows;
 use Tipi\ContentDimensions\Contracts\DimensionalModel;
 use Tipi\ContentDimensions\Coordinate;
-use Tipi\ContentDimensions\DimensionRegistry;
 
 /**
  * Writes a model's variants: for each served context of each variants
@@ -35,7 +35,6 @@ final class Materializer
 
     public function __construct(
         private readonly VariantRegistry $variants,
-        private readonly DimensionRegistry $dimensions,
     ) {}
 
     /**
@@ -78,14 +77,38 @@ final class Materializer
     {
         $layout = $this->variants->layout($model::class);
         $this->variants->ids->ensureServed();
+        $stored = null;
 
         foreach ($layout->tables as $table) {
             $contexts = $changes === null ? $this->contexts($table) : $this->affected($model, $table, $changes);
 
             if ($contexts !== []) {
-                $this->write($model, $table, $contexts);
+                // What is stored, not what this copy holds: another process
+                // may have changed other attributes since it was loaded. The
+                // save holds the model's lock, so the read is current.
+                $stored ??= $this->stored($model);
+                $this->write($stored, $table, $contexts);
             }
         }
+    }
+
+    /**
+     * The model's values as stored, read again within the save.
+     *
+     * @param  Model&DimensionalModel  $model
+     * @return Model&DimensionalModel
+     */
+    private function stored(Model $model): Model
+    {
+        $query = $model->newQueryWithoutScopes()->whereKey($model->getKey());
+
+        if (isset(class_uses_recursive($model)[LoadsDimensionalRows::class])) {
+            $query->with('dimensionalValues');
+        }
+
+        $stored = $query->first();
+
+        return $stored instanceof DimensionalModel ? $stored : $model;
     }
 
     /**
@@ -297,7 +320,7 @@ final class Materializer
         };
 
         if (is_string($value) && $column->length !== null && mb_strlen($value) > $column->length) {
-            throw new LogicException(sprintf('[%s] of [%s] is longer than its copied variant column (%d characters): declare it with a longer cast, or leave it out of #[Indexed] and #[Copied].', $attribute, $model::class, $column->length));
+            throw new LogicException(sprintf('[%1$s] of [%2$s] is longer than its copied variant column (%3$d characters): give it a longer column in #[Indexed] or #[Copied] (for example \'%1$s\' => \'string:500\'), or leave it out of both.', $attribute, $model::class, $column->length));
         }
 
         return $value;

@@ -6,6 +6,7 @@ namespace Tipi\ContentDimensions\Relations\Concerns;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasOneOrManyThrough;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use InvalidArgumentException;
@@ -21,7 +22,7 @@ use Tipi\ContentDimensions\Support\RankedCandidates;
  *
  * @internal
  *
- * @mixin HasOneOrManyThrough
+ * @mixin HasOneOrManyThrough<Model, Model, Model, mixed>
  */
 trait RanksThroughCoordinates
 {

@@ -66,7 +66,7 @@ final class InvalidDimensionalModelException extends LogicException implements C
 
     public static function invalidResolverResult(string $class, string $attribute, string $resolver): self
     {
-        return new self("Candidate resolver [{$resolver}] must return a list of coordinates (attribute [{$attribute}] of [{$class}]).");
+        return new self("Candidate resolver [{$resolver}] must return a non-empty list of coordinates (attribute [{$attribute}] of [{$class}]).");
     }
 
     public static function relationNotDimensional(string $class, string $relation): self

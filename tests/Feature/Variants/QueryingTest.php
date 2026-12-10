@@ -6,6 +6,7 @@ use Tipi\ContentDimensions\Exceptions\UnservedContextException;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\VariantJsonWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\VariantSharedWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\VariantWine;
+use Tipi\ContentDimensions\Variants\VariantScope;
 
 /*
  | Queries of HasVariants models compare copied attributes (name, volume,
@@ -78,6 +79,17 @@ it('compares with lists and patterns', function (string $class): void {
         ->and($class::query()->whereDimensional('name', 'like', '%avi')->count())->toBe(1)
         ->and($class::query()->whereDimensional('bottle_name', '=', 'Amphora')->count())->toBe(1)
         ->and($class::query()->whereDimensional('name', '=', 'Kisi')->orWhereDimensional('volume', '=', 750)->count())->toBe(3);
+})->with('variant storages');
+
+it('sorts without the scope, keeping models missing at the context', function (string $class): void {
+    variantCatalog($class);
+    wine(['locale:de' => ['name' => 'Nur Deutsch']], class: $class);
+
+    $query = $class::query()->withoutGlobalScope(VariantScope::class)->orderByDimensional('name');
+
+    expect($query->count())->toBe(4)
+        ->and($query->get())->toHaveCount(4)
+        ->and($class::query()->orderByDimensional('name')->get())->toHaveCount(3);
 })->with('variant storages');
 
 it('sorts by an attribute that may be missing through a left join', function (string $class): void {

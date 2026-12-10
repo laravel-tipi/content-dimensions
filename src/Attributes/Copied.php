@@ -16,7 +16,8 @@ use Attribute;
  * Every attribute's variant also stores the coordinate its value comes
  * from, so reads fetch the value by exact key. A copied column's type
  * comes from the cast given here, else from table storage's row model,
- * else it is a string of 255 characters.
+ * else it is a string of 255 characters; "string:500" sets another
+ * length.
  *
  * Read from the class and its parents (HasVariants models only).
  */

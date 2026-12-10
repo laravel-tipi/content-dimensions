@@ -75,6 +75,10 @@ final readonly class ModelDimensions
 
                 $ordered = array_values(array_intersect($order, $keys));
 
+                if ($ordered === []) {
+                    throw InvalidDimensionalModelException::invalidDeclaration($class, "[{$attribute}] varies by no dimension");
+                }
+
                 if ($kind === 'attributes') {
                     $dimensions[$attribute] = $ordered;
                 } else {
@@ -219,7 +223,7 @@ final readonly class ModelDimensions
      * a stored non-null value wins.
      *
      * @param  array<string, string>|Coordinate  $at
-     * @return list<Coordinate>
+     * @return non-empty-list<Coordinate>
      *
      * @throws AttributeNotDimensionalException
      * @throws InvalidCoordinateException
@@ -300,7 +304,7 @@ final readonly class ModelDimensions
      * has related rows wins.
      *
      * @param  array<string, string>|Coordinate  $at
-     * @return list<Coordinate>
+     * @return non-empty-list<Coordinate>
      */
     public function relationCandidates(string $relation, array|Coordinate $at = []): array
     {
@@ -360,14 +364,14 @@ final readonly class ModelDimensions
     /**
      * @param  non-empty-list<string>  $keys
      * @param  array<string, string>|Coordinate  $at
-     * @return list<Coordinate>
+     * @return non-empty-list<Coordinate>
      */
     private function candidatesOf(string $name, array $keys, array|Coordinate $at): array
     {
         $resolver = $this->resolvers[$name];
         $candidates = $this->registry->resolver($resolver)->candidates($this->chainsOf($keys, $at));
 
-        if (! array_is_list($candidates)) {
+        if (! array_is_list($candidates) || $candidates === []) {
             throw InvalidDimensionalModelException::invalidResolverResult($this->class, $name, $resolver);
         }
 
