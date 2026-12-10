@@ -1,0 +1,74 @@
+{
+    "db": "mysql",
+    "case": "json",
+    "wines": 1000000,
+    "seed_seconds": 397.4,
+    "version": "8.4.11",
+    "bytes": 48825565184,
+    "tables": {
+        "brands": {
+            "rows": 5000,
+            "bytes": 1589248
+        },
+        "cache": {
+            "rows": 0,
+            "bytes": 32768
+        },
+        "cache_locks": {
+            "rows": 0,
+            "bytes": 32768
+        },
+        "grape_varieties": {
+            "rows": 1500,
+            "bytes": 1589248
+        },
+        "grape_variety_wine": {
+            "rows": 1996527,
+            "bytes": 214319104
+        },
+        "media": {
+            "rows": 6604570,
+            "bytes": 940572672
+        },
+        "media_wine": {
+            "rows": 6604570,
+            "bytes": 989855744
+        },
+        "permission_role": {
+            "rows": 46,
+            "bytes": 32768
+        },
+        "permissions": {
+            "rows": 20,
+            "bytes": 32768
+        },
+        "places": {
+            "rows": 3030,
+            "bytes": 1687552
+        },
+        "role_user": {
+            "rows": 200,
+            "bytes": 32768
+        },
+        "roles": {
+            "rows": 5,
+            "bytes": 32768
+        },
+        "sessions": {
+            "rows": 1,
+            "bytes": 49152
+        },
+        "settings": {
+            "rows": 30,
+            "bytes": 32768
+        },
+        "users": {
+            "rows": 200,
+            "bytes": 81920
+        },
+        "wines": {
+            "rows": 1000000,
+            "bytes": 46675591168
+        }
+    }
+}

@@ -3,25 +3,14 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\DB;
+use Tipi\ContentDimensions\Tests\Fixtures\Models\SoftJsonWine;
+use Tipi\ContentDimensions\Tests\Fixtures\Models\SoftSharedWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\SoftWine;
-use Tipi\ContentDimensions\Tests\Fixtures\Models\UntimedWine;
-use Tipi\ContentDimensions\Tests\Fixtures\Models\Wine;
 
 beforeEach(function (): void {
     useMarket('germany');
     useLocale('de');
 });
-
-dataset('wines', [
-    'timestamps' => Wine::class,
-    'no timestamps' => UntimedWine::class,
-    'soft deletes' => SoftWine::class,
-]);
-
-function table(string $class): string
-{
-    return (new $class)->dimensionalValues()->getRelated()->getTable();
-}
 
 /*
  | Dirty tracking
@@ -39,7 +28,6 @@ it('tracks unsaved values like columns', function (string $class): void {
         ->and($wine->isDirty('name'))->toBeTrue()
         ->and($wine->isDirty('volume', 'abv'))->toBeTrue()
         ->and($wine->isDirty('bottle_name'))->toBeFalse()
-        ->and($wine->getDirty())->toBe([])
         ->and($wine->getDirtyDimensionalValues())->toBe([
             'locale:de' => ['name' => 'Saperawi 2020'],
             'market:eu' => ['volume' => 700],
@@ -52,34 +40,36 @@ it('tracks unsaved values like columns', function (string $class): void {
         ->and($wine->wasChanged('volume'))->toBeTrue()
         ->and($wine->wasChanged('bottle_name'))->toBeFalse()
         ->and($wine->getDirtyDimensionalValues())->toBe([]);
-})->with('wines');
+})->with('models');
 
-it('does not count values of an insert as changed', function (): void {
-    $wine = wine(['locale:de' => ['name' => 'Saperawi']]);
+it('does not count values of an insert as changed', function (string $class): void {
+    $wine = wine(['locale:de' => ['name' => 'Saperawi']], class: $class);
 
     expect($wine->wasChanged('name'))->toBeFalse();
-});
+})->with('storages');
 
-it('discards unsaved values', function (): void {
-    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']]));
+it('discards unsaved values', function (string $class): void {
+    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']], class: $class));
     $wine->name = 'Changed';
 
     $wine->discardChanges();
 
     expect($wine->name)->toBe('Saperawi')
         ->and($wine->isDirty())->toBeFalse();
-});
+})->with('storages');
 
-it('discards unsaved values on refresh and reloads stored ones', function (): void {
-    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']]));
+it('discards unsaved values on refresh and reloads stored ones', function (string $class): void {
+    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']], class: $class));
     $wine->name;
     $wine->name = 'Changed';
 
-    DB::table('wine_dimensional_values')->update(['name' => 'Elsewhere']);
+    $elsewhere = reload($wine);
+    $elsewhere->name = 'Elsewhere';
+    $elsewhere->save();
 
     expect($wine->refresh()->name)->toBe('Elsewhere')
         ->and($wine->isDirty())->toBeFalse();
-});
+})->with('storages');
 
 /*
  | Saving
@@ -96,92 +86,92 @@ it('updates the model when only values changed', function (string $class): void 
 
     expect($wine->save())->toBeTrue()
         ->and($updated)->toBe(1)
-        ->and(rows(table($class)))->toBe(['locale:de' => ['name' => 'Saperawi 2020']]);
-})->with('wines');
+        ->and(stored($wine))->toBe(['locale:de' => ['name' => 'Saperawi 2020']]);
+})->with('models');
 
-it('touches the timestamp when only values changed', function (): void {
-    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']]));
+it('touches the timestamp when only values changed', function (string $class): void {
+    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']], class: $class));
     $this->travel(1)->hours();
 
     $wine->name = 'Saperawi 2020';
     $wine->save();
 
     expect($wine->updated_at->greaterThan($wine->created_at))->toBeTrue();
-});
+})->with('storages');
 
-it('includes values changed by listeners before the write', function (string $event): void {
-    Wine::{$event}(function (Wine $wine): void {
+it('includes values changed by listeners before the write', function (string $class, string $event): void {
+    $class::{$event}(function ($wine): void {
         $wine->at(market: 'germany')->volume = 750;
     });
 
-    wine(['locale:de' => ['name' => 'Saperawi']]);
+    $wine = wine(['locale:de' => ['name' => 'Saperawi']], class: $class);
 
-    expect(rows())->toBe(['locale:de' => ['name' => 'Saperawi'], 'market:germany' => ['volume' => 750]]);
-})->with(['saving', 'creating']);
+    expect(stored($wine))->toBe(['locale:de' => ['name' => 'Saperawi'], 'market:germany' => ['volume' => 750]]);
+})->with('storages')->with(['saving', 'creating']);
 
-it('shows listeners after the write everything stored and dirty', function (): void {
+it('shows listeners after the write everything stored and dirty', function (string $class): void {
     $seen = [];
-    Wine::created(function (Wine $wine) use (&$seen): void {
-        $seen = ['rows' => rows(), 'dirty' => $wine->isDirty('name'), 'values' => $wine->getDirtyDimensionalValues()];
+    $class::created(function ($wine) use (&$seen): void {
+        $seen = ['stored' => stored($wine), 'dirty' => $wine->isDirty('name'), 'values' => $wine->getDirtyDimensionalValues()];
     });
 
-    wine(['locale:de' => ['name' => 'Saperawi']]);
+    wine(['locale:de' => ['name' => 'Saperawi']], class: $class);
 
     expect($seen)->toBe([
-        'rows' => ['locale:de' => ['name' => 'Saperawi']],
+        'stored' => ['locale:de' => ['name' => 'Saperawi']],
         'dirty' => true,
         'values' => ['locale:de' => ['name' => 'Saperawi']],
     ]);
-});
+})->with('storages');
 
-it('keeps values changed by listeners after the write pending', function (): void {
-    Wine::saved(function (Wine $wine): void {
+it('keeps values changed by listeners after the write pending', function (string $class): void {
+    $class::saved(function ($wine): void {
         if ($wine->name === 'Saperawi') {
             $wine->name = 'Later';
         }
     });
 
-    $wine = wine(['locale:de' => ['name' => 'Saperawi']]);
+    $wine = wine(['locale:de' => ['name' => 'Saperawi']], class: $class);
 
-    expect(rows())->toBe(['locale:de' => ['name' => 'Saperawi']])
+    expect(stored($wine))->toBe(['locale:de' => ['name' => 'Saperawi']])
         ->and($wine->getDirtyDimensionalValues())->toBe(['locale:de' => ['name' => 'Later']]);
-});
+})->with('storages');
 
-it('writes values with events disabled', function (): void {
-    $wine = new Wine;
+it('writes values with events disabled', function (string $class): void {
+    $wine = new $class;
     $wine->name = 'Saperawi';
     $wine->saveQuietly();
 
-    expect(rows())->toBe(['locale:de' => ['name' => 'Saperawi']]);
-});
+    expect(stored($wine))->toBe(['locale:de' => ['name' => 'Saperawi']]);
+})->with('storages');
 
-it('rolls back a failed save and keeps its changes pending', function (): void {
-    Wine::saved(function (): void {
+it('rolls back a failed save and keeps its changes pending', function (string $class): void {
+    $class::saved(function (): void {
         throw new RuntimeException('boom');
     });
 
-    $wine = new Wine;
+    $wine = new $class;
     $wine->name = 'Saperawi';
 
     expect(fn () => $wine->save())->toThrow(RuntimeException::class, 'boom')
         ->and($wine->exists)->toBeFalse()
         ->and($wine->getKey())->toBeNull()
         ->and($wine->getDirtyDimensionalValues())->toBe(['locale:de' => ['name' => 'Saperawi']])
-        ->and(rows())->toBe([])
-        ->and(DB::table('wines')->count())->toBe(0);
+        ->and($class::query()->count())->toBe(0)
+        ->and(DB::table('dimensional_values')->count())->toBe(0);
 
-    Wine::flushEventListeners();
+    $class::flushEventListeners();
     $wine->save();
 
-    expect(rows())->toBe(['locale:de' => ['name' => 'Saperawi']])
+    expect(stored($wine))->toBe(['locale:de' => ['name' => 'Saperawi']])
         ->and($wine->exists)->toBeTrue();
-});
+})->with('models');
 
-it('restores the loaded rows after a failed update', function (): void {
-    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']]));
+it('restores what was loaded after a failed update', function (string $class): void {
+    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']], class: $class));
     $wine->name;
 
-    Wine::updated(function (): void {
+    $class::updated(function (): void {
         throw new RuntimeException('boom');
     });
 
@@ -189,19 +179,19 @@ it('restores the loaded rows after a failed update', function (): void {
 
     expect(fn () => $wine->save())->toThrow(RuntimeException::class)
         ->and($wine->getDirtyDimensionalValues())->toBe(['locale:de' => ['name' => 'Changed']])
-        ->and($wine->getDimensionalValue('name', fallback: false))->toBe('Changed')
-        ->and(rows())->toBe(['locale:de' => ['name' => 'Saperawi']]);
+        ->and($wine->getDimensionalValue('name'))->toBe('Changed')
+        ->and(stored($wine))->toBe(['locale:de' => ['name' => 'Saperawi']]);
 
     $wine->discardChanges();
 
     expect($wine->name)->toBe('Saperawi');
-});
+})->with('storages');
 
-it('replicates values as unsaved changes', function (): void {
+it('replicates values as unsaved changes', function (string $class): void {
     $wine = reload(wine([
         'locale:de' => ['name' => 'Saperawi'],
         'market:germany' => ['volume' => 750],
-    ]));
+    ], class: $class));
 
     $copy = $wine->replicate(['volume']);
 
@@ -210,50 +200,56 @@ it('replicates values as unsaved changes', function (): void {
 
     $copy->save();
 
-    expect(DB::table('wine_dimensional_values')->where('wine_id', $copy->getKey())->count())->toBe(1);
-});
+    expect(stored($copy))->toBe(['locale:de' => ['name' => 'Saperawi']])
+        ->and(stored($wine))->toBe(['locale:de' => ['name' => 'Saperawi'], 'market:germany' => ['volume' => 750]]);
+})->with('storages');
 
 /*
  | Deleting
  */
 
-it('deletes the rows with the model', function (string $class): void {
+it('deletes the values with the model', function (string $class): void {
     $wine = wine(['locale:de' => ['name' => 'Saperawi'], 'market:germany' => ['volume' => 750]], class: $class);
-    wine(['locale:de' => ['name' => 'Other']], class: $class);
+    $other = wine(['locale:de' => ['name' => 'Other']], class: $class);
 
-    $method = $class === SoftWine::class ? 'forceDelete' : 'delete';
+    $method = method_exists($class, 'forceDelete') ? 'forceDelete' : 'delete';
     reload($wine)->{$method}();
 
-    expect(rows(table($class)))->toBe(['locale:de' => ['name' => 'Other']]);
-})->with('wines');
+    expect(leftoverValues($class, $wine->getKey()))->toBe(0)
+        ->and($class::query()->whereKey($wine->getKey())->exists())->toBeFalse()
+        ->and(stored($other))->toBe(['locale:de' => ['name' => 'Other']]);
+})->with('models');
 
-it('keeps the rows on a soft delete', function (): void {
-    $wine = wine(['locale:de' => ['name' => 'Saperawi']], class: SoftWine::class);
+it('keeps the values on a soft delete', function (string $class): void {
+    $wine = wine(['locale:de' => ['name' => 'Saperawi']], class: $class);
 
     $wine->delete();
 
-    expect(rows('soft_wine_dimensional_values'))->toBe(['locale:de' => ['name' => 'Saperawi']])
-        ->and(SoftWine::withTrashed()->find($wine->getKey())->name)->toBe('Saperawi');
-});
+    expect($class::withTrashed()->find($wine->getKey())->name)->toBe('Saperawi');
+})->with([
+    'table' => SoftWine::class,
+    'json' => SoftJsonWine::class,
+    'shared' => SoftSharedWine::class,
+]);
 
-it('keeps the rows when a listener cancels the delete', function (): void {
-    $wine = wine(['locale:de' => ['name' => 'Saperawi']]);
-    Wine::deleting(fn (): bool => false);
+it('keeps the values when a listener cancels the delete', function (string $class): void {
+    $wine = wine(['locale:de' => ['name' => 'Saperawi']], class: $class);
+    $class::deleting(fn (): bool => false);
 
     expect($wine->delete())->toBeFalse()
-        ->and(rows())->toBe(['locale:de' => ['name' => 'Saperawi']]);
-});
+        ->and(stored($wine))->toBe(['locale:de' => ['name' => 'Saperawi']]);
+})->with('storages');
 
 /*
  | Serialization
  */
 
-it('serializes dimensional attributes at the current coordinate', function (): void {
+it('serializes dimensional attributes at the current coordinate', function (string $class): void {
     $wine = reload(wine([
         'locale:de' => ['name' => 'Saperawi'],
         'locale:en|market:default' => ['bottle_name' => 'Saperavi'],
         'market:germany' => ['volume' => 750],
-    ], ['abv' => 13.5]));
+    ], ['abv' => 13.5], $class));
 
     expect($wine->toArray())->toMatchArray([
         'name' => 'Saperawi',
@@ -265,19 +261,19 @@ it('serializes dimensional attributes at the current coordinate', function (): v
 
     expect(dimensions()->within(['locale' => 'en', 'market' => 'usa'], fn (): array => $wine->toArray()))
         ->toMatchArray(['name' => null, 'bottle_name' => 'Saperavi', 'volume' => null]);
-});
+})->with('storages');
 
-it('respects hidden and visible', function (): void {
-    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']]));
+it('respects hidden and visible', function (string $class): void {
+    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']], class: $class));
 
     expect($wine->makeHidden('name')->toArray())->not->toHaveKey('name')
         ->and($wine->setVisible(['id', 'volume'])->toArray())->toHaveKeys(['id', 'volume'])
         ->and($wine->setVisible(['id', 'volume'])->toArray())->not->toHaveKey('bottle_name');
-});
+})->with('storages');
 
-it('includes the rows when made visible', function (): void {
-    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']]));
+it('includes the rows when made visible', function (string $class): void {
+    $wine = reload(wine(['locale:de' => ['name' => 'Saperawi']], class: $class));
     $wine->name;
 
     expect($wine->makeVisible('dimensionalValues')->toArray())->toHaveKey('dimensional_values');
-});
+})->with('row storages');

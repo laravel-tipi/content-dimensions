@@ -1,0 +1,137 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tipi\ContentDimensions\Variants;
+
+use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+/**
+ * Writes the laravel-tipi/db-schema class of each variants table from the
+ * model's declarations, as Laravel compiles Blade views: into a cache
+ * directory, named after a hash of the source, so a changed declaration
+ * gives a new class and an old one is never registered. Only DB Schema's
+ * commands need these classes; requests never load them.
+ *
+ * @internal
+ */
+final readonly class SchemaGenerator
+{
+    public const string NAMESPACE = 'Tipi\\ContentDimensions\\Generated';
+
+    public function __construct(
+        private string $directory,
+        private Filesystem $files = new Filesystem,
+    ) {}
+
+    /**
+     * Generate, load and name the schema class of each table.
+     *
+     * @return list<class-string>
+     */
+    public function classes(VariantLayout $layout): array
+    {
+        $classes = [];
+
+        foreach ($layout->tables as $table) {
+            $classes[] = $this->load($table, $layout->class);
+        }
+
+        return $classes;
+    }
+
+    /**
+     * @param  class-string  $model
+     * @return class-string
+     */
+    private function load(VariantTable $table, string $model): string
+    {
+        $body = $this->body($table, $model);
+        $prefix = Str::studly($table->name);
+        $class = $prefix.'_'.substr(hash('sha256', $body), 0, 12);
+        $qualified = self::NAMESPACE.'\\'.$class;
+
+        if (class_exists($qualified, false)) {
+            return $qualified;
+        }
+
+        $path = "{$this->directory}/{$class}.php";
+
+        if (! $this->files->exists($path)) {
+            $this->files->ensureDirectoryExists($this->directory);
+
+            // Older generations of this table are never registered again.
+            foreach ($this->files->glob("{$this->directory}/{$prefix}_*.php") ?: [] as $old) {
+                $this->files->delete($old);
+            }
+
+            $temporary = $path.'.'.bin2hex(random_bytes(4)).'.tmp';
+            $this->files->put($temporary, str_replace('{{class}}', $class, $body));
+            $this->files->move($temporary, $path);
+        }
+
+        require_once $path;
+
+        if (! class_exists($qualified, false)) {
+            throw new RuntimeException("The generated schema [{$path}] does not declare [{$qualified}].");
+        }
+
+        return $qualified;
+    }
+
+    /**
+     * @param  class-string  $model
+     */
+    private function body(VariantTable $table, string $model): string
+    {
+        $list = static fn (array $values): string => '['.implode(', ', array_map(static fn (string $value): string => var_export($value, true), $values)).']';
+
+        $attributes = [
+            '#[Table(name: '.var_export($table->name, true).($table->connection === null ? '' : ', connection: '.var_export($table->connection, true)).')]',
+            '#[PrimaryKey(columns: '.$list($table->primaryKey()).')]',
+            '#[Index(columns: '.$list([$table->ownerColumn]).', name: '.var_export($table->indexName('owner'), true).')]',
+        ];
+
+        foreach ($table->indexed as $attribute) {
+            $columns = [...$table->contextColumns(), $attribute, $table->ownerColumn];
+            $attributes[] = '#[Index(columns: '.$list($columns).', name: '.var_export($table->indexName($attribute), true).')]';
+        }
+
+        $attributes[] = '#[ForeignKey(on: '.var_export($table->ownerTable, true).', references: '.var_export($table->ownerKeyName, true)
+            .', columns: '.$list([$table->ownerColumn]).", onDelete: 'cascade', name: ".var_export($table->indexName('owner_fk'), true).')]';
+
+        $properties = [];
+
+        foreach ($table->contextColumns() as $column) {
+            $properties[] = "#[ForeignId]\n    public int \${$column};";
+        }
+
+        $properties[] = $table->ownerKey->property($table->ownerColumn);
+
+        foreach ($table->copied as $attribute => $column) {
+            $properties[] = "#[Column({$column->attributeArguments()})]\n    public {$column->phpType()} \${$attribute};";
+        }
+
+        foreach ($table->attributes as $attribute) {
+            $properties[] = '#[Column(length: '.VariantTable::POINTER_LENGTH.")]\n    public ?string \$".VariantTable::pointerColumn($attribute).';';
+        }
+
+        return "<?php\n\n"
+            ."declare(strict_types=1);\n\n"
+            .'namespace '.self::NAMESPACE.";\n\n"
+            ."use Tipi\\DbSchema\\Attributes\\Column;\n"
+            ."use Tipi\\DbSchema\\Attributes\\ForeignId;\n"
+            ."use Tipi\\DbSchema\\Attributes\\ForeignKey;\n"
+            ."use Tipi\\DbSchema\\Attributes\\Index;\n"
+            ."use Tipi\\DbSchema\\Attributes\\PrimaryKey;\n"
+            ."use Tipi\\DbSchema\\Attributes\\Table;\n"
+            ."use Tipi\\DbSchema\\Schema;\n\n"
+            ."/**\n * Generated by laravel-tipi/content-dimensions from the declarations of\n * \\{$model}. Do not edit: it is regenerated.\n */\n"
+            .implode("\n", $attributes)."\n"
+            ."final class {{class}} extends Schema\n{\n    "
+            .implode("\n\n    ", $properties)
+            ."\n}\n";
+    }
+}

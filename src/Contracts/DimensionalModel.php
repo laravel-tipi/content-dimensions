@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Tipi\ContentDimensions\Contracts;
 
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Tipi\ContentDimensions\Coordinate;
 use Tipi\ContentDimensions\DimensionalScope;
 use Tipi\ContentDimensions\ModelDimensions;
+use Tipi\ContentDimensions\Relations\DimensionalRelation;
 use Tipi\ContentDimensions\ResolvedValue;
 
 /**
@@ -102,4 +105,22 @@ interface DimensionalModel
      * @return TReturn
      */
     public function lockDimensionalValuesForUpdate(Closure $callback): mixed;
+
+    /**
+     * Remember the coordinate a dimensional relation was loaded at.
+     *
+     * @internal Called by dimensional relations.
+     */
+    public function rememberDimensionalRelation(string $key, DimensionalRelation $relation): void;
+
+    /**
+     * SQL yielding the attribute's value at the current coordinate, with
+     * fallback, typed as a key.
+     *
+     * @param  Builder<Model>  $query
+     * @return array{0: string, 1: list<mixed>}
+     *
+     * @internal Used by dimensional belongs-to relations.
+     */
+    public function dimensionalKeyExpression(Builder $query, string $attribute, bool $integer): array;
 }

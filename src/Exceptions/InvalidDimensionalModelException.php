@@ -59,8 +59,23 @@ final class InvalidDimensionalModelException extends LogicException implements C
         ));
     }
 
+    public static function unsupportedKey(string $model, string $reason): self
+    {
+        return new self("Model [{$model}] cannot use the shared dimensional values table: {$reason}. See [tipi.content-dimensions.polymorphic.key_type].");
+    }
+
     public static function invalidResolverResult(string $class, string $attribute, string $resolver): self
     {
         return new self("Candidate resolver [{$resolver}] must return a list of coordinates (attribute [{$attribute}] of [{$class}]).");
+    }
+
+    public static function relationNotDimensional(string $class, string $relation): self
+    {
+        return new self("Relation [{$relation}] of [{$class}] is not dimensional: declare it with #[Dimensional], like attributes, and give the method a Relation return type.");
+    }
+
+    public static function relationMismatch(string $class, string $relation, string $reason): self
+    {
+        return new self("Relation [{$relation}] of [{$class}]: {$reason}.");
     }
 }

@@ -18,9 +18,10 @@ final readonly class Declaration
     /**
      * @param  array<string, non-empty-list<string>>  $attributes  Attribute => dimension keys, unordered.
      * @param  non-empty-list<string>|null  $order  The class-level fallback order.
-     * @param  array<string, non-empty-list<string>>  $attributeOrders  Attribute => fallback order.
+     * @param  array<string, non-empty-list<string>>  $attributeOrders  Attribute (or relation) => fallback order.
      * @param  class-string<CandidateResolver>|null  $resolver  The class-level resolver.
-     * @param  array<string, class-string<CandidateResolver>>  $attributeResolvers  Attribute => resolver.
+     * @param  array<string, class-string<CandidateResolver>>  $attributeResolvers  Attribute (or relation) => resolver.
+     * @param  array<string, non-empty-list<string>>  $relations  Relation => dimension keys, unordered.
      */
     public function __construct(
         public array $attributes,
@@ -28,5 +29,6 @@ final readonly class Declaration
         public array $attributeOrders,
         public ?string $resolver,
         public array $attributeResolvers,
+        public array $relations = [],
     ) {}
 }

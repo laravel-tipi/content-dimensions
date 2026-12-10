@@ -1,0 +1,319 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+/*
+ | The production-like benchmark: the application KGM needs, without the
+ | package (baseline) and with each of its storages. See benchmarks/README.md.
+ |
+ |   php benchmarks/bench run --db=pgsql --wines=1000000      every case: set up, measure, drop
+ |   php benchmarks/bench setup --db=pgsql --case=table --wines=1000000
+ |   php benchmarks/bench measure --db=pgsql --case=table
+ |   php benchmarks/bench drop --db=pgsql
+ |   php benchmarks/bench report                               results → docs/benchmark-results.md
+ |   php benchmarks/bench report --db=pgsql                     only some databases
+ |
+ | --db: sqlite (a file in benchmarks/.data), mysql, pgsql (the servers of
+ | compose.yaml's "benchmark" profile). --scale multiplies the runs and time
+ | budgets (0.2 for a quick check). --only=regex measures some requests.
+ */
+
+const ROOT = __DIR__.'/..';
+const APP_KEY = 'base64:YmVuY2htYXJrLWtleS1iZW5jaG1hcmsta2V5LTAwMDE=';
+const CASES = ['baseline', 'table', 'json', 'shared', 'variants', 'variants_table'];
+const DATABASES = [
+    'sqlite' => ['DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => ROOT.'/benchmarks/.data/bench.sqlite'],
+    'mysql' => ['DB_CONNECTION' => 'mysql', 'DB_HOST' => '127.0.0.1', 'DB_PORT' => '33073', 'DB_DATABASE' => 'tipi_content_dimensions', 'DB_USERNAME' => 'root', 'DB_PASSWORD' => 'secret'],
+    'pgsql' => ['DB_CONNECTION' => 'pgsql', 'DB_HOST' => '127.0.0.1', 'DB_PORT' => '54339', 'DB_DATABASE' => 'tipi_content_dimensions', 'DB_USERNAME' => 'postgres', 'DB_PASSWORD' => 'secret'],
+];
+
+$command = $argv[1] ?? 'help';
+$options = [];
+
+foreach (array_slice($argv, 2) as $argument) {
+    if (preg_match('/^--([a-z-]+)(?:=(.*))?$/', $argument, $match) === 1) {
+        $options[$match[1]] = $match[2] ?? true;
+    }
+}
+
+$db = (string) ($options['db'] ?? 'sqlite');
+$case = (string) ($options['case'] ?? 'baseline');
+
+if (! isset(DATABASES[$db]) || ! in_array($case, CASES, true)) {
+    fail('--db must be sqlite, mysql or pgsql; --case baseline, table, json or shared.');
+}
+
+/**
+ * The application's environment for a database and case, as .env would set it.
+ */
+function environment(string $db, string $case): void
+{
+    $variables = [
+        'APP_NAME' => 'bench', 'APP_ENV' => 'production', 'APP_DEBUG' => 'false', 'APP_KEY' => APP_KEY,
+        'SESSION_DRIVER' => 'database', 'SESSION_COOKIE' => 'bench_session', 'CACHE_STORE' => 'database',
+        'LOG_CHANNEL' => 'stderr', 'BENCH_CASE' => $case,
+        // libpq would look for Kerberos credentials on every connection, through
+        // a macOS API that hangs or crashes in forked processes (the requests'):
+        // no GSS encryption, as a server without Kerberos has.
+        'PGGSSENCMODE' => 'disable',
+        ...DATABASES[$db],
+    ];
+
+    foreach ($variables as $name => $value) {
+        putenv("{$name}={$value}");
+        $_ENV[$name] = $_SERVER[$name] = $value;
+    }
+}
+
+function fail(string $message): never
+{
+    fwrite(STDERR, "\033[31m{$message}\033[0m\n");
+    exit(1);
+}
+
+function say(string $message): void
+{
+    fwrite(STDERR, '['.date('H:i:s')."] {$message}\n");
+}
+
+function resultsDirectory(string $db): string
+{
+    $directory = ROOT."/benchmarks/results/{$db}";
+
+    if (! is_dir($directory)) {
+        mkdir($directory, 0777, true);
+    }
+
+    return $directory;
+}
+
+function clearCaches(): void
+{
+    foreach (glob(ROOT.'/benchmarks/app/bootstrap/cache/*.php') ?: [] as $file) {
+        unlink($file);
+    }
+
+    foreach (['framework/cache/data', 'framework/sessions', 'framework/views', 'logs'] as $directory) {
+        if (! is_dir(ROOT."/benchmarks/app/storage/{$directory}")) {
+            mkdir(ROOT."/benchmarks/app/storage/{$directory}", 0777, true);
+        }
+    }
+}
+
+/**
+ * The application, booted for the console (setup, prepare, drop).
+ */
+function laravel(): Illuminate\Foundation\Application
+{
+    require ROOT.'/vendor/autoload.php';
+
+    $app = require ROOT.'/benchmarks/app/bootstrap/app.php';
+    $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+
+    return $app;
+}
+
+/**
+ * Run this script with other arguments in a new process; its stdout.
+ *
+ * @param  list<string>  $arguments
+ */
+function subprocess(array $arguments): string
+{
+    $command = [PHP_BINARY, '-d', 'memory_limit=-1', __FILE__, ...$arguments];
+    $process = proc_open($command, [1 => ['pipe', 'w'], 2 => STDERR], $pipes);
+    $output = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+
+    if (proc_close($process) !== 0) {
+        fail('Failed: '.implode(' ', $arguments));
+    }
+
+    return (string) $output;
+}
+
+switch ($command) {
+    case 'setup':
+        $wines = (int) ($options['wines'] ?? 2000);
+        environment($db, $case);
+        clearCaches();
+
+        if ($db === 'sqlite') {
+            @mkdir(dirname(DATABASES['sqlite']['DB_DATABASE']), 0777, true);
+
+            foreach (glob(DATABASES['sqlite']['DB_DATABASE'].'*') ?: [] as $file) {
+                unlink($file);
+            }
+
+            touch(DATABASES['sqlite']['DB_DATABASE']);
+        }
+
+        $app = laravel();
+        $connection = $app['db']->connection();
+        $benchCase = Tipi\ContentDimensions\Benchmarks\BenchCase::from($case);
+        $schema = new Tipi\ContentDimensions\Benchmarks\Database\CatalogSchema($connection, $benchCase);
+        $schema->drop();
+        $schema->create();
+
+        say("Seeding {$wines} wines ({$db}, {$case})…");
+        $started = microtime(true);
+        $lastReport = 0;
+        $seeder = new Tipi\ContentDimensions\Benchmarks\Database\Seeder($app['db'], $benchCase, ROOT);
+        $seeder->seed($wines, (int) ($options['workers'] ?? 6), static function (int $done, int $total) use (&$lastReport, $started): void {
+            if ($done - $lastReport >= max(1, intdiv($total, 20)) || $done === $total) {
+                $lastReport = $done;
+                say(sprintf('  … wine %d of %d, %.0f s', $done, $total, microtime(true) - $started));
+            }
+        });
+        $seconds = microtime(true) - $started;
+        $connection->reconnect();
+
+        say('Analyzing…');
+        $tables = array_map(static fn (array $table): string => $table['name'], $connection->getSchemaBuilder()->getTables());
+
+        match ($db) {
+            'pgsql' => $connection->unprepared('vacuum analyze'),
+            'mysql' => array_map(static fn (string $table) => $connection->statement("analyze table `{$table}`"), $tables),
+            'sqlite' => [$connection->unprepared('analyze'), $connection->select('pragma wal_checkpoint(truncate)')],
+        };
+
+        $sizes = [];
+
+        foreach ($tables as $table) {
+            $sizes[$table] = [
+                'rows' => (int) $connection->table($table)->count(),
+                'bytes' => match ($db) {
+                    'pgsql' => (int) $connection->scalar('select pg_total_relation_size(?)', [$table]),
+                    'mysql' => (int) $connection->scalar('select data_length + index_length from information_schema.tables where table_schema = database() and table_name = ?', [$table]),
+                    'sqlite' => (int) ($connection->scalar('select sum(pgsize) from dbstat where name = ? or name in (select name from sqlite_master where tbl_name = ? and type = \'index\')', [$table, $table]) ?? 0),
+                },
+            ];
+        }
+
+        $data = [
+            'db' => $db, 'case' => $case, 'wines' => $wines, 'seed_seconds' => round($seconds, 1),
+            'version' => $db === 'sqlite' ? 'SQLite '.$connection->scalar('select sqlite_version()') : (string) $connection->scalar('select version()'),
+            'bytes' => array_sum(array_column($sizes, 'bytes')),
+            'tables' => $sizes,
+        ];
+
+        file_put_contents(resultsDirectory($db)."/{$case}.data.json", json_encode($data, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+        say(sprintf('Seeded in %.0f s: %.2f GB.', $seconds, $data['bytes'] / 1024 ** 3));
+        break;
+
+    case 'prepare':
+        // Cache configuration and routes, as a deployment does; the
+        // session cookie the requests send.
+        environment($db, $case);
+        clearCaches();
+        $app = laravel();
+        $kernel = $app->make(Illuminate\Contracts\Console\Kernel::class);
+        $kernel->call('config:cache');
+        $kernel->call('route:cache');
+
+        echo json_encode(['cookie' => Tipi\ContentDimensions\Benchmarks\Session::cookie(APP_KEY)], JSON_THROW_ON_ERROR);
+        break;
+
+    case 'measure':
+        if (! ini_get('opcache.enable_cli')) {
+            // As in production: OPcache on, timestamps not checked, no JIT.
+            pcntl_exec(PHP_BINARY, ['-d', 'opcache.enable_cli=1', '-d', 'opcache.validate_timestamps=0', '-d', 'opcache.jit=disable', '-d', 'opcache.memory_consumption=256', '-d', 'memory_limit=-1', ...$argv]);
+        }
+
+        $prepared = json_decode(subprocess(['prepare', "--db={$db}", "--case={$case}"]), true, flags: JSON_THROW_ON_ERROR);
+        environment($db, $case);
+
+        // This process loads none of the application: only what forks
+        // requests and collects their results.
+        foreach (['Catalog', 'WineAttributes', 'Session', 'Database/Generator', 'Measure/Probe', 'Measure/Runner', 'Measure/Stats', 'Measure/Scenarios'] as $file) {
+            require ROOT."/benchmarks/src/{$file}.php";
+        }
+
+        $data = json_decode((string) file_get_contents(resultsDirectory($db)."/{$case}.data.json"), true, flags: JSON_THROW_ON_ERROR);
+        $scenarios = new Tipi\ContentDimensions\Benchmarks\Measure\Scenarios($data['wines'], (float) ($options['scale'] ?? 1));
+        $runner = new Tipi\ContentDimensions\Benchmarks\Measure\Runner(realpath(ROOT), $prepared['cookie']);
+        $results = [];
+        $only = isset($options['only']) ? '/'.$options['only'].'/' : null;
+
+        // Compile the application into OPcache first, as a server that
+        // already served requests has.
+        for ($i = 0; $i < 3; $i++) {
+            $runner->request('GET', '/wines/7', Tipi\ContentDimensions\Benchmarks\Measure\Scenarios::CONTEXTS['A'], null);
+        }
+
+        foreach ($scenarios->requests() as $definition) {
+            if ($only !== null && preg_match($only, $definition['name']) !== 1) {
+                continue;
+            }
+
+            foreach ($definition['contexts'] as $context) {
+                $measured = $runner->measure($definition, Tipi\ContentDimensions\Benchmarks\Measure\Scenarios::CONTEXTS[$context]);
+                $summary = Tipi\ContentDimensions\Benchmarks\Measure\Stats::summarize($measured['runs']);
+                $results[] = ['request' => $definition['name'], 'group' => $definition['group'], 'context' => $context, 'hash' => $measured['hash'], ...$summary];
+
+                say(sprintf(
+                    '%-24s %s  full %8.2f  handle %8.2f  data %8.2f  db %8.2f  eloquent %7.2f  q %3d  mem %5.1f MB  (%d runs)',
+                    $definition['name'], $context, $summary['time']['full']['median'], $summary['time']['handle']['median'],
+                    $summary['time']['data']['median'], $summary['time']['db']['median'], $summary['time']['eloquent']['median'],
+                    $summary['queries']['total'], $summary['memory']['full'] / 1024 ** 2, $summary['runs'],
+                ));
+            }
+        }
+
+        file_put_contents(resultsDirectory($db)."/{$case}.json", json_encode([
+            'db' => $db, 'case' => $case, 'wines' => $data['wines'], 'php' => PHP_VERSION, 'measured_at' => date(DATE_ATOM),
+            'scale' => (float) ($options['scale'] ?? 1), 'crashes' => $runner->crashes, 'results' => $results,
+        ], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
+        clearCaches();
+        break;
+
+    case 'request':
+        // One request's response, for checking: --path=/wines/7 --query='market=austria&locale=de-AT'.
+        $prepared = json_decode(subprocess(['prepare', "--db={$db}", "--case={$case}"]), true, flags: JSON_THROW_ON_ERROR);
+        environment($db, $case);
+        require ROOT.'/vendor/autoload.php';
+        parse_str((string) ($options['query'] ?? ''), $query);
+        $runner = new Tipi\ContentDimensions\Benchmarks\Measure\Runner(realpath(ROOT), $prepared['cookie']);
+        $result = (new ReflectionMethod($runner, 'serve'))->invoke($runner, 'GET', (string) ($options['path'] ?? '/wines/7'), $query, null);
+        echo json_encode($result, JSON_PRETTY_PRINT), "\n";
+        clearCaches();
+        break;
+
+    case 'drop':
+        environment($db, $case);
+        clearCaches();
+
+        if ($db === 'sqlite') {
+            foreach (glob(DATABASES['sqlite']['DB_DATABASE'].'*') ?: [] as $file) {
+                unlink($file);
+            }
+        } else {
+            laravel()['db']->connection()->getSchemaBuilder()->dropAllTables();
+        }
+
+        say("Dropped the {$db} benchmark data.");
+        break;
+
+    case 'run':
+        $cases = isset($options['cases']) ? explode(',', (string) $options['cases']) : CASES;
+        $wines = (int) ($options['wines'] ?? 2000);
+        $scale = (string) ($options['scale'] ?? '1');
+
+        foreach ($cases as $runCase) {
+            say("=== {$db}: {$runCase} ===");
+            subprocess(['setup', "--db={$db}", "--case={$runCase}", "--wines={$wines}", '--workers='.($options['workers'] ?? 6)]);
+            subprocess(['measure', "--db={$db}", "--case={$runCase}", "--scale={$scale}", ...(isset($options['only']) ? ["--only={$options['only']}"] : [])]);
+            subprocess(['drop', "--db={$db}", "--case={$runCase}"]);
+        }
+        break;
+
+    case 'report':
+        require ROOT.'/vendor/autoload.php';
+        (new Tipi\ContentDimensions\Benchmarks\Measure\Report(ROOT.'/benchmarks/results', isset($options['db']) ? explode(',', $options['db']) : ['pgsql', 'mysql', 'sqlite']))->write(ROOT.'/docs/benchmark-results.md');
+        say('Wrote docs/benchmark-results.md.');
+        break;
+
+    default:
+        fwrite(STDERR, "Commands: run, setup, measure, drop, report. See the comment at the top of benchmarks/bench.\n");
+}

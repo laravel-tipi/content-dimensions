@@ -1,0 +1,166 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# Every database job requires its server: an unreachable server fails the
+# tests, and a skipped test fails the job. Each test creates the fixture
+# tables with Laravel's schema builder.
+env:
+  PEST_GUARDS: --fail-on-skipped --fail-on-empty-test-suite
+
+jobs:
+  sqlite:
+    name: SQLite (PHP's library), Composer and formatting
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_sqlite, pcntl, posix
+          coverage: none
+          tools: composer:v2
+        env:
+          # A missing extension fails the job instead of skipping tests.
+          fail-fast: true
+
+      - name: Show versions
+        run: |
+          php -v
+          php -r 'echo "SQLite ", (new PDO("sqlite::memory:"))->query("select sqlite_version()")->fetchColumn(), PHP_EOL;'
+
+      - name: Validate Composer
+        run: composer validate --strict
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Check formatting
+        run: composer format:test
+
+      - name: Run tests
+        run: vendor/bin/pest $PEST_GUARDS
+
+  sqlite337:
+    name: SQLite 3.37
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pcntl, posix
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Build PHP with SQLite 3.37.2
+        run: docker build -t tipi-content-dimensions-sqlite337 tests/Support/sqlite337
+
+      - name: Run tests
+        run: |
+          docker run --rm -v "$PWD":/app tipi-content-dimensions-sqlite337 php -r 'echo "SQLite ", (new PDO("sqlite::memory:"))->query("select sqlite_version()")->fetchColumn(), PHP_EOL;'
+          docker run --rm -v "$PWD":/app tipi-content-dimensions-sqlite337 php vendor/bin/pest $PEST_GUARDS
+
+  mysql:
+    name: MySQL 8.4
+    runs-on: ubuntu-24.04
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: secret
+          MYSQL_DATABASE: tipi_content_dimensions
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1 -psecret" --health-interval=2s --health-retries=30
+
+    env:
+      CONTENT_DIMENSIONS_TEST_DB: mysql
+      CONTENT_DIMENSIONS_TEST_DB_PORT: 3306
+      CONTENT_DIMENSIONS_TEST_DB_PASSWORD: secret
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_mysql, pdo_sqlite, pcntl, posix
+          coverage: none
+          tools: composer:v2
+        env:
+          fail-fast: true
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Create the secondary database
+        run: php -r '$pdo = new PDO("mysql:host=127.0.0.1;port=3306", "root", "secret"); $pdo->exec("CREATE DATABASE tipi_content_dimensions_secondary"); echo "MySQL ", $pdo->query("select version()")->fetchColumn(), PHP_EOL;'
+
+      - name: Run tests
+        run: vendor/bin/pest $PEST_GUARDS
+
+  pgsql:
+    name: PostgreSQL ${{ matrix.postgres }}
+    runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported release and the newest.
+        postgres: [15, 18]
+
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: secret
+          POSTGRES_DB: tipi_content_dimensions
+        ports: ['5432:5432']
+        options: --health-cmd="pg_isready -U postgres -d tipi_content_dimensions" --health-interval=2s --health-retries=30
+
+    env:
+      CONTENT_DIMENSIONS_TEST_DB: pgsql
+      CONTENT_DIMENSIONS_TEST_DB_PORT: 5432
+      CONTENT_DIMENSIONS_TEST_DB_PASSWORD: secret
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, pdo_pgsql, pdo_sqlite, pcntl, posix
+          coverage: none
+          tools: composer:v2
+        env:
+          fail-fast: true
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Create the secondary database
+        run: php -r '$pdo = new PDO("pgsql:host=127.0.0.1;port=5432;dbname=tipi_content_dimensions", "postgres", "secret"); $pdo->exec("CREATE DATABASE tipi_content_dimensions_secondary"); echo $pdo->query("select version()")->fetchColumn(), PHP_EOL;'
+
+      - name: Run tests
+        run: vendor/bin/pest $PEST_GUARDS

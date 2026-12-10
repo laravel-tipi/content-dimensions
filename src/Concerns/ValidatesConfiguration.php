@@ -31,6 +31,24 @@ trait ValidatesConfiguration
     }
 
     /**
+     * @return array<array-key, mixed>
+     *
+     * @throws InvalidContentDimensionsConfigurationException
+     */
+    private static function arrayValue(mixed $value, string $key): array
+    {
+        return is_array($value) ? $value : throw InvalidContentDimensionsConfigurationException::invalid($key, 'an array', $value);
+    }
+
+    /**
+     * @throws InvalidContentDimensionsConfigurationException
+     */
+    private static function boolValue(mixed $value, string $key): bool
+    {
+        return is_bool($value) ? $value : throw InvalidContentDimensionsConfigurationException::invalid($key, 'a boolean', $value);
+    }
+
+    /**
      * @template T of object
      *
      * @param  class-string<T>  $base
@@ -42,6 +60,6 @@ trait ValidatesConfiguration
     {
         return is_string($value) && is_a($value, $base, true)
             ? $value
-            : throw InvalidContentDimensionsConfigurationException::invalid($key, "a class implementing [{$base}]", $value);
+            : throw InvalidContentDimensionsConfigurationException::invalid($key, (interface_exists($base) ? 'a class implementing' : 'a class extending')." [{$base}]", $value);
     }
 }

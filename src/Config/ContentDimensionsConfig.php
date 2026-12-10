@@ -11,8 +11,9 @@ use Tipi\ContentDimensions\Coordinate;
 use Tipi\ContentDimensions\Exceptions\InvalidContentDimensionsConfigurationException;
 
 /**
- * The package configuration (tipi.content-dimensions), validated when it
- * is first resolved. Whether the fallback order matches the registered
+ * The package configuration (tipi.content-dimensions), validated as a
+ * whole when it is first resolved. Each group is also bound in the
+ * container, so services depend on the group they use. Whether the fallback order matches the registered
  * dimensions is checked by the registry, which also knows the dimensions
  * registered by other packages.
  */
@@ -20,7 +21,7 @@ final readonly class ContentDimensionsConfig
 {
     use ValidatesConfiguration;
 
-    private const array KEYS = ['dimensions', 'fallback_order', 'resolver'];
+    private const array KEYS = ['dimensions', 'fallback_order', 'resolver', 'shared', 'polymorphic', 'variants'];
 
     /**
      * @param  list<class-string<Dimension>>  $dimensions
@@ -31,6 +32,9 @@ final readonly class ContentDimensionsConfig
         public array $dimensions,
         public ?array $fallbackOrder,
         public string $resolver,
+        public SharedTableConfig $shared,
+        public PolymorphicConfig $polymorphic,
+        public VariantsConfig $variants,
     ) {}
 
     /**
@@ -46,6 +50,9 @@ final readonly class ContentDimensionsConfig
             dimensions: self::dimensions($config['dimensions'] ?? null),
             fallbackOrder: self::fallbackOrder($config['fallback_order'] ?? null),
             resolver: self::subclassOf($config['resolver'] ?? null, 'resolver', CandidateResolver::class),
+            shared: SharedTableConfig::fromArray(self::arrayValue($config['shared'] ?? null, 'shared')),
+            polymorphic: PolymorphicConfig::fromArray(self::arrayValue($config['polymorphic'] ?? null, 'polymorphic')),
+            variants: VariantsConfig::fromArray(self::arrayValue($config['variants'] ?? null, 'variants')),
         );
     }
 

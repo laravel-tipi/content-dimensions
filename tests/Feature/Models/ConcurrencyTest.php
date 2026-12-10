@@ -3,6 +3,10 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\DB;
+use Tipi\ContentDimensions\Tests\Fixtures\Models\JsonWine;
+use Tipi\ContentDimensions\Tests\Fixtures\Models\SharedWine;
+use Tipi\ContentDimensions\Tests\Fixtures\Models\UntimedJsonWine;
+use Tipi\ContentDimensions\Tests\Fixtures\Models\UntimedSharedWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\UntimedWine;
 use Tipi\ContentDimensions\Tests\Fixtures\Models\Wine;
 use Tipi\ContentDimensions\Tests\TestCase;
@@ -12,34 +16,41 @@ use Tipi\ContentDimensions\Tests\TestCase;
  | database connection. Writers load their copy, wait until every writer
  | has loaded, then save at the same time.
  |
- | An in-memory database cannot be shared between processes: these tests
- | run on a SQLite file in WAL mode, with Laravel's default DEFERRED
- | transactions, where readers never block writers.
+ | MySQL and PostgreSQL run them on the test database, with row locks. An
+ | in-memory SQLite database cannot be shared between processes: SQLite
+ | runs them on a database file in WAL mode, with Laravel's default
+ | DEFERRED transactions, where readers never block writers.
  */
 
 beforeEach(function (): void {
-    $this->sqliteFile = tempnam(sys_get_temp_dir(), 'tipi-dimensions-').'.sqlite';
-    touch($this->sqliteFile);
+    $this->sqliteFile = null;
 
-    config(['database.connections.testing' => [
-        ...TestCase::connection(),
-        'database' => $this->sqliteFile,
-        'busy_timeout' => 20000,
-        'journal_mode' => 'wal',
-    ]]);
-    DB::purge('testing');
+    if (TestCase::databaseDriver() === 'sqlite') {
+        $this->sqliteFile = sys_get_temp_dir().'/tipi-dimensions-'.bin2hex(random_bytes(6)).'.sqlite';
+        touch($this->sqliteFile);
 
-    TestCase::createTables();
+        config(['database.connections.testing' => [
+            ...TestCase::connection(),
+            'database' => $this->sqliteFile,
+            'busy_timeout' => 20000,
+            'journal_mode' => 'wal',
+        ]]);
+        DB::purge('testing');
+
+        $this->createTables();
+    }
 
     useMarket('germany');
     useLocale('de');
 });
 
 afterEach(function (): void {
-    DB::disconnect('testing');
+    if ($this->sqliteFile !== null) {
+        DB::disconnect('testing');
 
-    foreach (glob($this->sqliteFile.'*') as $file) {
-        unlink($file);
+        foreach (glob($this->sqliteFile.'*') as $file) {
+            unlink($file);
+        }
     }
 });
 
@@ -124,7 +135,7 @@ function concurrently(array $writers): array
  * change and saves. $hold keeps its transaction open after writing, so
  * the other writers run into its locks.
  *
- * @param  class-string<Wine>  $class
+ * @param  class-string<Wine|JsonWine|SharedWine>  $class
  * @return Closure(Closure): void
  */
 function writer(string $class, int|string $id, Closure $change, int $hold = 0): Closure
@@ -145,22 +156,28 @@ function writer(string $class, int|string $id, Closure $change, int $hold = 0): 
 }
 
 dataset('concurrent wines', [
-    'timestamps' => Wine::class,
-    'no timestamps' => UntimedWine::class,
+    'table' => Wine::class,
+    'table without timestamps' => UntimedWine::class,
+    'json' => JsonWine::class,
+    'json without timestamps' => UntimedJsonWine::class,
+    'shared' => SharedWine::class,
+    'shared without timestamps' => UntimedSharedWine::class,
 ]);
 
 it('keeps concurrent writes at different coordinates', function (string $class): void {
     $wine = wine(['locale:de' => ['name' => 'Saperawi']], class: $class);
 
     $errors = concurrently([
-        writer($class, $wine->getKey(), fn (Wine $copy) => $copy->at(market: 'germany')->volume = 750, hold: 300),
-        writer($class, $wine->getKey(), fn (Wine $copy) => $copy->at(market: 'eu', locale: 'en')->bottle_name = 'Saperavi EU', hold: 300),
+        writer($class, $wine->getKey(), fn ($copy) => $copy->at(market: 'germany')->volume = 750, hold: 300),
+        writer($class, $wine->getKey(), fn ($copy) => $copy->at(market: 'eu')->volume = 700, hold: 300),
+        writer($class, $wine->getKey(), fn ($copy) => $copy->at(market: 'eu', locale: 'en')->bottle_name = 'Saperavi EU', hold: 300),
     ]);
 
-    expect($errors)->toBe([null, null])
-        ->and(reload($wine)->getDimensionalValues())->toBe([
+    expect($errors)->toBe([null, null, null])
+        ->and(stored($wine))->toBe([
             'locale:de' => ['name' => 'Saperawi'],
             'locale:en|market:eu' => ['bottle_name' => 'Saperavi EU'],
+            'market:eu' => ['volume' => 700],
             'market:germany' => ['volume' => 750],
         ]);
 })->with('concurrent wines');
@@ -169,53 +186,53 @@ it('keeps concurrent writes of different attributes at one coordinate', function
     $wine = wine(['locale:de|market:germany' => ['bottle_name' => 'Saperawi']], class: $class);
 
     $errors = concurrently([
-        writer($class, $wine->getKey(), fn (Wine $copy) => $copy->at(market: 'germany')->bottle_name = 'Saperawi 2020', hold: 300),
-        writer($class, $wine->getKey(), fn (Wine $copy) => $copy->at(market: 'germany')->back_label = 'Trocken', hold: 300),
+        writer($class, $wine->getKey(), fn ($copy) => $copy->at(market: 'germany')->bottle_name = 'Saperawi 2020', hold: 300),
+        writer($class, $wine->getKey(), fn ($copy) => $copy->at(market: 'germany')->back_label = 'Trocken', hold: 300),
     ]);
 
     expect($errors)->toBe([null, null])
-        ->and(reload($wine)->getDimensionalValues())->toBe([
+        ->and(stored($wine))->toBe([
             'locale:de|market:germany' => ['bottle_name' => 'Saperawi 2020', 'back_label' => 'Trocken'],
         ]);
 })->with('concurrent wines');
 
-it('inserts a missing coordinate once when two writers add it at the same time', function (string $class): void {
+it('adds a missing coordinate once when two writers add it at the same time', function (string $class): void {
     $wine = wine(class: $class);
 
     $errors = concurrently([
-        writer($class, $wine->getKey(), fn (Wine $copy) => $copy->at(market: 'germany')->bottle_name = 'Saperawi'),
-        writer($class, $wine->getKey(), fn (Wine $copy) => $copy->at(market: 'germany')->back_label = 'Trocken'),
+        writer($class, $wine->getKey(), fn ($copy) => $copy->at(market: 'germany')->bottle_name = 'Saperawi'),
+        writer($class, $wine->getKey(), fn ($copy) => $copy->at(market: 'germany')->back_label = 'Trocken'),
     ]);
 
     expect($errors)->toBe([null, null])
-        ->and(rows((new $class)->dimensionalValues()->getRelated()->getTable()))->toBe([
+        ->and(stored($wine))->toBe([
             'locale:de|market:germany' => ['bottle_name' => 'Saperawi', 'back_label' => 'Trocken'],
         ]);
 })->with('concurrent wines');
 
-it('keeps a value written while another writer empties the coordinate', function (): void {
-    $wine = wine(['locale:de|market:germany' => ['bottle_name' => 'Saperawi']]);
+it('keeps a value written while another writer empties the coordinate', function (string $class): void {
+    $wine = wine(['locale:de|market:germany' => ['bottle_name' => 'Saperawi']], class: $class);
 
     $errors = concurrently([
-        writer(Wine::class, $wine->getKey(), fn (Wine $copy) => $copy->at(market: 'germany')->bottle_name = null, hold: 300),
-        writer(Wine::class, $wine->getKey(), fn (Wine $copy) => $copy->at(market: 'germany')->back_label = 'Trocken', hold: 300),
+        writer($class, $wine->getKey(), fn ($copy) => $copy->at(market: 'germany')->bottle_name = null, hold: 300),
+        writer($class, $wine->getKey(), fn ($copy) => $copy->at(market: 'germany')->back_label = 'Trocken', hold: 300),
     ]);
 
     expect($errors)->toBe([null, null])
-        ->and(rows())->toBe(['locale:de|market:germany' => ['back_label' => 'Trocken']]);
-});
+        ->and(stored($wine))->toBe(['locale:de|market:germany' => ['back_label' => 'Trocken']]);
+})->with('storages');
 
-it('loses no read-modify-write of concurrent writers', function (): void {
-    $wine = wine(['market:germany' => ['volume' => 0]]);
+it('loses no read-modify-write of concurrent writers', function (string $class): void {
+    $wine = wine(['market:germany' => ['volume' => 0]], class: $class);
 
-    $increment = fn (Closure $sync) => (function () use ($wine, $sync): void {
+    $increment = fn (Closure $sync) => (function () use ($wine, $sync, $class): void {
         // Loaded before the others write: the lock must read again.
-        $copy = Wine::query()->findOrFail($wine->getKey());
+        $copy = $class::query()->findOrFail($wine->getKey());
         $copy->getDimensionalValues();
 
         $sync();
 
-        $copy->lockDimensionalValuesForUpdate(function (Wine $copy): void {
+        $copy->lockDimensionalValuesForUpdate(function ($copy): void {
             $copy->at(market: 'germany')->volume += 1;
         });
     })();
@@ -224,15 +241,15 @@ it('loses no read-modify-write of concurrent writers', function (): void {
 
     expect($errors)->toBe([null, null, null, null])
         ->and(reload($wine)->at(market: 'germany')->volume)->toBe(4);
-});
+})->with('storages');
 
-it('leaves no rows behind when a model is deleted while a writer adds rows', function (): void {
-    $wine = wine(['locale:de' => ['name' => 'Saperawi']]);
+it('leaves no values behind when a model is deleted while a writer adds some', function (string $class): void {
+    $wine = wine(['locale:de' => ['name' => 'Saperawi']], class: $class);
 
     $errors = concurrently([
-        writer(Wine::class, $wine->getKey(), fn (Wine $copy) => $copy->at(market: 'germany')->volume = 750, hold: 300),
-        function (Closure $sync) use ($wine): void {
-            $copy = Wine::query()->findOrFail($wine->getKey());
+        writer($class, $wine->getKey(), fn ($copy) => $copy->at(market: 'germany')->volume = 750, hold: 300),
+        function (Closure $sync) use ($wine, $class): void {
+            $copy = $class::query()->findOrFail($wine->getKey());
 
             $sync();
             usleep(100_000);
@@ -242,25 +259,25 @@ it('leaves no rows behind when a model is deleted while a writer adds rows', fun
     ]);
 
     expect($errors[1])->toBeNull()
-        ->and(DB::table('wines')->count())->toBe(0)
-        ->and(rows())->toBe([]);
-});
+        ->and($class::query()->count())->toBe(0)
+        ->and(leftoverValues($class, $wine->getKey()))->toBe(0);
+})->with('storages');
 
-it('refuses rows for a model deleted while the writer waited', function (): void {
-    // No foreign key: only the owner lock keeps the row from being orphaned.
-    $wine = wine(['locale:de' => ['name' => 'Saperawi']], class: UntimedWine::class);
+it('refuses values for a model deleted while the writer waited', function (string $class): void {
+    // No foreign key: only the owner lock keeps rows from being orphaned.
+    $wine = wine(['locale:de' => ['name' => 'Saperawi']], class: $class);
 
     $errors = concurrently([
-        function (Closure $sync) use ($wine): void {
-            UntimedWine::deleted(fn () => usleep(300_000));
-            $copy = UntimedWine::query()->findOrFail($wine->getKey());
+        function (Closure $sync) use ($wine, $class): void {
+            $class::deleted(fn () => usleep(300_000));
+            $copy = $class::query()->findOrFail($wine->getKey());
 
             $sync();
 
             $copy->delete();
         },
-        function (Closure $sync) use ($wine): void {
-            $copy = UntimedWine::query()->findOrFail($wine->getKey());
+        function (Closure $sync) use ($wine, $class): void {
+            $copy = $class::query()->findOrFail($wine->getKey());
             $copy->getDimensionalValues();
 
             $sync();
@@ -273,5 +290,9 @@ it('refuses rows for a model deleted while the writer waited', function (): void
 
     expect($errors[0])->toBeNull()
         ->and($errors[1])->toStartWith('Illuminate\Database\Eloquent\ModelNotFoundException')
-        ->and(rows('untimed_wine_dimensional_values'))->toBe([]);
-});
+        ->and(leftoverValues($class, $wine->getKey()))->toBe(0);
+})->with([
+    'table' => UntimedWine::class,
+    'json' => UntimedJsonWine::class,
+    'shared' => UntimedSharedWine::class,
+]);

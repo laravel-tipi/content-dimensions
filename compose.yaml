@@ -1,0 +1,94 @@
+# Database servers for the test suite: `docker compose up -d --wait`, then
+# `composer test:all`. Each server has the "tipi_content_dimensions" database
+# and the "tipi_content_dimensions_secondary" database of the "secondary"
+# connection. Data lives in memory and is gone on `down`.
+#
+# The supported minimum versions (MySQL 8.4, PostgreSQL 15) and the newest
+# PostgreSQL. SQLite 3.37 runs in the image of tests/Support/sqlite337. The
+# ports differ from laravel-tipi/translations', so both can run at once.
+name: tipi-content-dimensions-tests
+
+configs:
+  secondary-database:
+    content: 'CREATE DATABASE tipi_content_dimensions_secondary;'
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: secret
+      MYSQL_DATABASE: tipi_content_dimensions
+    configs: [{ source: secondary-database, target: /docker-entrypoint-initdb.d/secondary.sql }]
+    ports: ['127.0.0.1:33072:3306']
+    tmpfs: [/var/lib/mysql]
+    healthcheck:
+      test: ['CMD', 'mysql', '-h', '127.0.0.1', '-uroot', '-psecret', '-e', 'SELECT 1 FROM information_schema.schemata WHERE schema_name = "tipi_content_dimensions_secondary"']
+      interval: 2s
+      retries: 60
+
+  pgsql15:
+    image: postgres:15
+    environment:
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: tipi_content_dimensions
+    configs: [{ source: secondary-database, target: /docker-entrypoint-initdb.d/secondary.sql }]
+    ports: ['127.0.0.1:54335:5432']
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'tipi_content_dimensions_secondary']
+      interval: 2s
+      retries: 60
+
+  pgsql18:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: tipi_content_dimensions
+    configs: [{ source: secondary-database, target: /docker-entrypoint-initdb.d/secondary.sql }]
+    ports: ['127.0.0.1:54338:5432']
+    tmpfs: [/var/lib/postgresql]
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'tipi_content_dimensions_secondary']
+      interval: 2s
+      retries: 60
+
+  # Disk-backed servers for the benchmarks (benchmarks/bench): `docker
+  # compose --profile benchmark up -d --wait`. Data is kept in volumes until
+  # `docker compose --profile benchmark down -v`. Run one at a time: each is
+  # sized like a production server for a catalog of a million wines (15–30
+  # GB) on a 16 GB machine, so the data does not fit in memory entirely.
+  # MySQL's binary log is off: it would double the disk the data needs.
+  mysql-bench:
+    profiles: [benchmark]
+    image: mysql:8.4
+    command: ['--innodb-buffer-pool-size=8G', '--innodb-redo-log-capacity=2G', '--disable-log-bin', '--max-connections=200']
+    environment:
+      MYSQL_ROOT_PASSWORD: secret
+      MYSQL_DATABASE: tipi_content_dimensions
+    configs: [{ source: secondary-database, target: /docker-entrypoint-initdb.d/secondary.sql }]
+    ports: ['127.0.0.1:33073:3306']
+    volumes: [mysql-bench:/var/lib/mysql]
+    healthcheck:
+      test: ['CMD', 'mysql', '-h', '127.0.0.1', '-uroot', '-psecret', '-e', 'SELECT 1 FROM information_schema.schemata WHERE schema_name = "tipi_content_dimensions_secondary"']
+      interval: 2s
+      retries: 60
+
+  pgsql18-bench:
+    profiles: [benchmark]
+    image: postgres:18
+    command: ['postgres', '-c', 'shared_buffers=4GB', '-c', 'effective_cache_size=10GB', '-c', 'work_mem=32MB', '-c', 'maintenance_work_mem=1GB', '-c', 'max_wal_size=2GB']
+    shm_size: 5g
+    environment:
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: tipi_content_dimensions
+    configs: [{ source: secondary-database, target: /docker-entrypoint-initdb.d/secondary.sql }]
+    ports: ['127.0.0.1:54339:5432']
+    volumes: [pgsql18-bench:/var/lib/postgresql]
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'tipi_content_dimensions_secondary']
+      interval: 2s
+      retries: 60
+
+volumes:
+  mysql-bench:
+  pgsql18-bench:

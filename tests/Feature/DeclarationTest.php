@@ -19,7 +19,7 @@ use Tipi\ContentDimensions\Tests\Fixtures\Models\Wine;
 it('merges the dimensions of every declaration', function (): void {
     $wine = dimensions()->model(Wine::class);
 
-    expect($wine->attributes())->toEqualCanonicalizing(['name', 'bottle_name', 'back_label', 'volume', 'bottle'])
+    expect($wine->attributes())->toEqualCanonicalizing(['name', 'bottle_name', 'back_label', 'volume', 'bottle', 'importer_id', 'sponsor_type', 'sponsor_id'])
         ->and($wine->dimensionsOf('name'))->toBe(['locale'])
         ->and($wine->dimensionsOf('volume'))->toBe(['market'])
         ->and($wine->dimensionsOf('bottle'))->toBe(['market'])

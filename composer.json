@@ -19,6 +19,7 @@
     "illuminate/contracts": "^13.0",
     "illuminate/database": "^13.0",
     "illuminate/support": "^13.0",
+    "laravel-tipi/db-schema": "^0.2.0",
     "spatie/laravel-package-tools": "^1.93"
   },
   "require-dev": {
@@ -36,7 +37,8 @@
   },
   "autoload-dev": {
     "psr-4": {
-      "Tipi\\ContentDimensions\\Tests\\": "tests/"
+      "Tipi\\ContentDimensions\\Tests\\": "tests/",
+      "Tipi\\ContentDimensions\\Benchmarks\\": "benchmarks/src/"
     }
   },
   "extra": {
@@ -48,8 +50,61 @@
   },
   "scripts": {
     "test": "pest --fail-on-skipped --fail-on-empty-test-suite",
+    "test:sqlite337": [
+      "Composer\\Config::disableProcessTimeout",
+      "docker build -q -t tipi-content-dimensions-sqlite337 tests/Support/sqlite337",
+      "docker run --rm -v \"$PWD\":/app tipi-content-dimensions-sqlite337 php vendor/bin/pest --fail-on-skipped --fail-on-empty-test-suite"
+    ],
+    "test:mysql": [
+      "Composer\\Config::disableProcessTimeout",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB=mysql",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_HOST=127.0.0.1",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_PORT=33072",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_PASSWORD=secret",
+      "pest --fail-on-skipped --fail-on-empty-test-suite"
+    ],
+    "test:pgsql": [
+      "Composer\\Config::disableProcessTimeout",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB=pgsql",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_HOST=127.0.0.1",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_PORT=54335",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_PASSWORD=secret",
+      "pest --fail-on-skipped --fail-on-empty-test-suite"
+    ],
+    "test:pgsql18": [
+      "Composer\\Config::disableProcessTimeout",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB=pgsql",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_HOST=127.0.0.1",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_PORT=54338",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_PASSWORD=secret",
+      "pest --fail-on-skipped --fail-on-empty-test-suite"
+    ],
     "test:all": [
-      "@test"
+      "@test",
+      "@test:sqlite337",
+      "@test:mysql",
+      "@test:pgsql",
+      "@test:pgsql18"
+    ],
+    "bench": [
+      "Composer\\Config::disableProcessTimeout",
+      "pest tests/Benchmarks"
+    ],
+    "bench:mysql": [
+      "Composer\\Config::disableProcessTimeout",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB=mysql",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_HOST=127.0.0.1",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_PORT=33073",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_PASSWORD=secret",
+      "pest tests/Benchmarks"
+    ],
+    "bench:pgsql": [
+      "Composer\\Config::disableProcessTimeout",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB=pgsql",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_HOST=127.0.0.1",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_PORT=54339",
+      "@putenv CONTENT_DIMENSIONS_TEST_DB_PASSWORD=secret",
+      "pest tests/Benchmarks"
     ],
     "format": "pint",
     "format:test": "pint --test",
@@ -64,7 +119,14 @@
   },
   "scripts-descriptions": {
     "test": "Run the test suite on in-memory SQLite (PHP's library).",
+    "test:sqlite337": "Run the test suite on SQLite 3.37, the oldest supported release, in Docker.",
+    "test:mysql": "Run the test suite on the MySQL 8.4 service of compose.yaml.",
+    "test:pgsql": "Run the test suite on the PostgreSQL 15 service of compose.yaml.",
+    "test:pgsql18": "Run the test suite on the PostgreSQL 18 service of compose.yaml.",
     "test:all": "Run the test suite on every supported engine and minimum version.",
+    "bench": "Run the query benchmark (ranked vs COALESCE) on SQLite; the application benchmark is benchmarks/bench.",
+    "bench:mysql": "Run the query benchmark on the disk-backed MySQL 8.4 of compose.yaml's benchmark profile.",
+    "bench:pgsql": "Run the query benchmark on the disk-backed PostgreSQL 18 of compose.yaml's benchmark profile.",
     "check": "Check formatting and run the test suite on SQLite.",
     "check:all": "Check formatting and run the test suite on every engine."
   },

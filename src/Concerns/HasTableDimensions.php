@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Tipi\ContentDimensions\Exceptions\InvalidDimensionalModelException;
+use Tipi\ContentDimensions\Support\RankedCandidates;
 
 /**
  * Stores dimensional values in a dedicated table with one row per
@@ -21,7 +22,8 @@ use Tipi\ContentDimensions\Exceptions\InvalidDimensionalModelException;
  * - The rows are the dimensionalValues() relation. with('dimensionalValues')
  *   loads all of them; withDimensionalValues() only those that reads at the
  *   current coordinate need.
- * - Values are read through the row model, so its casts apply.
+ * - Values are read through the row model, so its casts apply, and compare
+ *   like the table's columns.
  * - A row without any value is deleted.
  * - Rows are deleted with the model (not on soft delete), in one
  *   transaction. A foreign key with cascade also covers deletes that
@@ -34,8 +36,7 @@ use Tipi\ContentDimensions\Exceptions\InvalidDimensionalModelException;
 trait HasTableDimensions
 {
     use HasDimensions;
-
-    public const string DIMENSIONAL_COORDINATE_COLUMN = 'coordinate';
+    use LoadsDimensionalRows;
 
     /**
      * The loaded rows collection that $dimensionalRowsByCoordinate indexes.
@@ -48,25 +49,9 @@ trait HasTableDimensions
     private array $dimensionalRowsByCoordinate = [];
 
     /**
-     * The rows collection withDimensionalValues() loaded partially, and
-     * the coordinate keys it covers. Replacing the relation (a full load,
-     * a write) makes it complete again.
+     * A row model to cast raw values with (pluck, select), made once.
      */
-    private ?Collection $partialDimensionalRows = null;
-
-    /**
-     * @var array<string, true>
-     */
-    private array $partialDimensionalCoordinates = [];
-
-    /**
-     * The rows are storage: serialize the dimensional attributes instead.
-     * makeVisible('dimensionalValues') to include them.
-     */
-    public function initializeHasTableDimensions(): void
-    {
-        $this->makeHidden('dimensionalValues');
-    }
+    private ?Model $dimensionalCastingRow = null;
 
     /**
      * The value rows. By convention the row model is the model's class name
@@ -129,7 +114,7 @@ trait HasTableDimensions
         $this->ensureDimensionalConnection($relation->getRelated());
         $this->lockDimensionalOwnerOrFail();
         $owner = $relation->make()->getAttributes();
-        $uniqueBy = [...array_keys($owner), self::DIMENSIONAL_COORDINATE_COLUMN];
+        $uniqueBy = [...array_keys($owner), 'coordinate'];
 
         /** @var array<string, list<array<string, mixed>>> $upserts rows grouped by their columns */
         $upserts = [];
@@ -151,7 +136,7 @@ trait HasTableDimensions
 
             // Fill a row model, so the row model's casts and mutators
             // produce the stored values.
-            $row = $relation->make()->forceFill([...$values, self::DIMENSIONAL_COORDINATE_COLUMN => $coordinate]);
+            $row = $relation->make()->forceFill([...$values, 'coordinate' => $coordinate]);
 
             $upserts[$group][] = $row->getAttributes();
         }
@@ -163,7 +148,7 @@ trait HasTableDimensions
         }
 
         if ($cleared !== []) {
-            $column = $relation->getRelated()->qualifyColumn(self::DIMENSIONAL_COORDINATE_COLUMN);
+            $column = $relation->getRelated()->qualifyColumn('coordinate');
 
             foreach ($cleared as $group => $coordinates) {
                 $this->dimensionalValues()
@@ -186,98 +171,106 @@ trait HasTableDimensions
         }
     }
 
-    protected function reloadDimensionalValuesForUpdate(): void
+    /**
+     * One correlated subquery on the value table, served by its unique
+     * index on the foreign key and the coordinate. It ranks the model's rows
+     * at the candidates instead of coalescing a subquery per candidate:
+     * faster on every database, and comparisons keep the column's type
+     * (SQLite gives COALESCE() none). See docs/query-performance.md.
+     */
+    protected function dimensionalValueSql(Builder $query, string $attribute, array $candidates): array
     {
-        $this->setRelation('dimensionalValues', $this->dimensionalValues()->lockForUpdate()->get());
+        return $this->rawDimensionalValueSql($query, $attribute, $candidates);
     }
 
-    protected function eagerLoadDimensionalValues(Builder $query, array $at): void
+    protected function rawDimensionalValueSql(Builder $query, string $attribute, array $candidates): array
     {
-        /** @var list<string>|null $coordinates set when the relation is loaded */
-        $coordinates = null;
+        $relation = $this->dimensionalValues();
+        $related = $relation->getRelated();
+        $column = $related->qualifyColumn($attribute);
 
-        $query
-            ->with(['dimensionalValues' => function (HasMany $relation) use (&$coordinates, $at): void {
-                // Computed when the query runs, so an enclosing within() applies.
-                $keys = [];
+        $value = $related->newQuery()
+            ->select($column)
+            ->whereColumn($relation->getQualifiedForeignKeyName(), $relation->getQualifiedParentKeyName())
+            ->toBase();
 
-                foreach ($at as $values) {
-                    $keys += array_fill_keys($this->getModelDimensions()->candidateKeys($values), true);
-                }
+        if (count($candidates) > 1) {
+            // A row without the value yields NULL, as no row does, but must
+            // not hide a later candidate's value.
+            $value->whereNotNull($column);
+        }
 
-                $coordinates = array_keys($keys);
+        RankedCandidates::apply($value, $related->qualifyColumn('coordinate'), $candidates);
 
-                $relation->whereIn($relation->getRelated()->qualifyColumn(self::DIMENSIONAL_COORDINATE_COLUMN), $coordinates);
-            }])
-            ->afterQuery(static function (mixed $result) use (&$coordinates): void {
-                if ($coordinates === null || ! is_iterable($result)) {
-                    return;
-                }
+        $value->limit(1);
 
-                foreach ($result as $model) {
-                    if ($model instanceof self) {
-                        $model->rememberPartialDimensionalValues($coordinates);
-                    }
-                }
-            });
-    }
-
-    protected function dimensionalRowRelations(): array
-    {
-        return ['dimensionalValues'];
+        return ['('.$value->toSql().')', $value->getBindings()];
     }
 
     /**
-     * @param  list<string>  $coordinates
+     * Values compare like the value table's columns.
      */
-    private function rememberPartialDimensionalValues(array $coordinates): void
+    protected function compareDimensionalSql(Builder $query, array $value, string $operator, string|int|float $operand): array
     {
-        if ($this->relationLoaded('dimensionalValues')) {
-            $this->partialDimensionalRows = $this->getRelation('dimensionalValues');
-            $this->partialDimensionalCoordinates = array_fill_keys($coordinates, true);
-        }
+        return ["{$value[0]} {$operator} ?", [...$value[1], $operand]];
+    }
+
+    protected function compareDimensionalInSql(Builder $query, array $value, array $operands, bool $not): array
+    {
+        $placeholders = implode(', ', array_fill(0, count($operands), '?'));
+
+        return ["{$value[0]} ".($not ? 'not in' : 'in')." ({$placeholders})", [...$value[1], ...$operands]];
+    }
+
+    protected function orderDimensionalSql(Builder $query, array $value, string $direction): array
+    {
+        [$sql, $bindings] = $value;
+
+        return ["case when {$sql} is null then 1 else 0 end, {$sql} {$direction}", [...$bindings, ...$bindings]];
+    }
+
+    /**
+     * The row model's cast of the attribute: the type of its copied
+     * variant column (HasVariants).
+     *
+     * @internal
+     */
+    public function dimensionalCastOf(string $attribute): ?string
+    {
+        $cast = $this->dimensionalValues()->getRelated()->getCasts()[$attribute] ?? null;
+
+        return is_string($cast) ? $cast : null;
+    }
+
+    /**
+     * Cast by the row model, like model reads.
+     */
+    protected function castDimensionalValue(string $attribute, mixed $raw): mixed
+    {
+        $row = $this->dimensionalCastingRow ??= $this->dimensionalValues()->getRelated()->newInstance();
+
+        return $row->setRawAttributes([$attribute => $raw])->getAttribute($attribute);
     }
 
     /**
      * Rows of the loaded (or lazily loaded) relation, keyed by coordinate.
-     * When only some coordinates were eager loaded and $needed is not one
-     * of them (or every row is needed), every row is loaded, lazily: with
-     * Model::preventLazyLoading() Laravel reports it as usual.
      *
      * @return array<string, Model>
      */
     private function dimensionalRows(?string $needed = null): array
     {
-        if ($this->partialDimensionalRows !== null) {
-            $loaded = $this->relationLoaded('dimensionalValues') ? $this->getRelation('dimensionalValues') : null;
-
-            if ($loaded !== $this->partialDimensionalRows) {
-                // Replaced since: complete.
-                $this->forgetPartialDimensionalValues();
-            } elseif ($needed === null || ! isset($this->partialDimensionalCoordinates[$needed])) {
-                $this->forgetPartialDimensionalValues();
-                $this->unsetRelation('dimensionalValues');
-            }
-        }
-
-        $rows = $this->getRelationValue('dimensionalValues');
+        $rows = $this->loadedDimensionalRows($needed);
 
         if ($rows !== $this->indexedDimensionalRows) {
             $this->dimensionalRowsByCoordinate = [];
 
             foreach ($rows as $row) {
-                $this->dimensionalRowsByCoordinate[(string) $row->getAttribute(self::DIMENSIONAL_COORDINATE_COLUMN)] = $row;
+                $this->dimensionalRowsByCoordinate[(string) $row->getAttribute('coordinate')] = $row;
             }
 
             $this->indexedDimensionalRows = $rows;
         }
 
         return $this->dimensionalRowsByCoordinate;
-    }
-
-    private function forgetPartialDimensionalValues(): void
-    {
-        $this->partialDimensionalRows = null;
-        $this->partialDimensionalCoordinates = [];
     }
 }

@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace Tipi\ContentDimensions\Concerns;
 
+use BackedEnum;
 use Closure;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection;
 use InvalidArgumentException;
 use LogicException;
+use Stringable;
 use Throwable;
 use Tipi\ContentDimensions\Contracts\DimensionalModel;
 use Tipi\ContentDimensions\Coordinate;
@@ -24,6 +27,7 @@ use Tipi\ContentDimensions\Exceptions\MissingDimensionalValueException;
 use Tipi\ContentDimensions\ModelDimensions;
 use Tipi\ContentDimensions\ResolvedValue;
 use Tipi\ContentDimensions\Support\DeclarationReader;
+use Tipi\ContentDimensions\Support\DimensionalColumnGuard;
 
 /**
  * Storage-independent behavior of dimensional attributes. Use a storage
@@ -39,6 +43,8 @@ use Tipi\ContentDimensions\Support\DeclarationReader;
  */
 trait HasDimensions
 {
+    use HasDimensionalRelations;
+
     /**
      * Changes not written yet: coordinate key => attribute => value (null
      * removes). Protected, so it survives PHP serialization.
@@ -157,6 +163,127 @@ trait HasDimensions
      */
     abstract protected function reloadDimensionalValuesForUpdate(): void;
 
+    /**
+     * SQL that yields the attribute's value at the first candidate that
+     * has one, NULL when none has, with its bindings.
+     *
+     * @param  Builder<static>  $query
+     * @param  non-empty-list<string>  $candidates  Coordinate keys, in order.
+     * @return array{0: string, 1: list<mixed>}
+     *
+     * @internal
+     */
+    abstract protected function dimensionalValueSql(Builder $query, string $attribute, array $candidates): array;
+
+    /**
+     * A condition comparing a value from dimensionalValueSql().
+     *
+     * @param  Builder<static>  $query
+     * @param  array{0: string, 1: list<mixed>}  $value
+     * @return array{0: string, 1: list<mixed>}
+     *
+     * @internal
+     */
+    abstract protected function compareDimensionalSql(Builder $query, array $value, string $operator, string|int|float $operand): array;
+
+    /**
+     * ORDER BY expressions for a value from dimensionalValueSql(), missing
+     * values last.
+     *
+     * @param  Builder<static>  $query
+     * @param  array{0: string, 1: list<mixed>}  $value
+     * @return array{0: string, 1: list<mixed>}
+     *
+     * @internal
+     */
+    abstract protected function orderDimensionalSql(Builder $query, array $value, string $direction): array;
+
+    /**
+     * The value at the first candidate that has one, per model: key =>
+     * value, typed like model reads.
+     *
+     * @param  Builder<static>  $query
+     * @param  non-empty-list<string>  $candidates
+     * @return Collection<array-key, mixed>
+     *
+     * @internal
+     */
+    abstract protected function pluckDimensionalValues(Builder $query, string $attribute, array $candidates, string $key): Collection;
+
+    /**
+     * A condition testing whether a value from dimensionalValueSql() is (or
+     * is not) one of the operands. A missing value matches neither.
+     *
+     * @param  Builder<static>  $query
+     * @param  array{0: string, 1: list<mixed>}  $value
+     * @param  non-empty-list<string|int|float>  $operands
+     * @return array{0: string, 1: list<mixed>}
+     *
+     * @internal
+     */
+    abstract protected function compareDimensionalInSql(Builder $query, array $value, array $operands, bool $not): array;
+
+    /**
+     * Add the value at the first candidate that has one as the column $as,
+     * typed like model reads once the models are fetched.
+     *
+     * @param  Builder<static>  $query
+     * @param  non-empty-list<string>  $candidates
+     *
+     * @internal
+     */
+    abstract protected function selectDimensionalValue(Builder $query, string $attribute, array $candidates, string $as): void;
+
+    /**
+     * Whether the attribute's data is available for serialization (for
+     * example, not left out by a select()).
+     *
+     * @internal
+     */
+    abstract protected function dimensionalValueIsLoaded(string $attribute): bool;
+
+    /**
+     * A value from dimensionalValueSql() as a key: typed like an integer or
+     * string key column, to compare with one. Storages whose values are
+     * columns of their own type need nothing.
+     *
+     * @param  array{0: string, 1: list<mixed>}  $value
+     * @return array{0: string, 1: list<mixed>}
+     *
+     * @internal
+     */
+    protected function dimensionalKeySql(Builder $query, array $value, bool $integer): array
+    {
+        return $value;
+    }
+
+    /**
+     * SQL yielding the attribute's value at the current coordinate (with
+     * fallback), typed as a key: what dimensional belongsTo relations
+     * compare with the related key.
+     *
+     * @param  Builder<static>  $query
+     * @return array{0: string, 1: list<mixed>}
+     *
+     * @internal
+     */
+    public function dimensionalKeyExpression(Builder $query, string $attribute, bool $integer): array
+    {
+        if (($target = $this->dimensionalVariantTarget($attribute, [], true)) !== null) {
+            return $this->variantValueSql($query, $attribute, $target);
+        }
+
+        return $this->dimensionalKeySql($query, $this->dimensionalQueryValue($query, $attribute, [], true), $integer);
+    }
+
+    /**
+     * Rejects queries that use a dimensional attribute as a column.
+     */
+    public static function bootHasDimensions(): void
+    {
+        static::addGlobalScope(new DimensionalColumnGuard);
+    }
+
     /*
      | Declaration
      */
@@ -190,7 +317,7 @@ trait HasDimensions
     public function getAttribute($key): mixed
     {
         if (is_string($key) && isset(DeclarationReader::of(static::class)->attributes[$key])) {
-            return $this->findDimensionalValue($key, $this->getModelDimensions()->coordinate($key), true)[1];
+            return $this->readDimensionalValue($key, $this->getModelDimensions()->coordinate($key));
         }
 
         return parent::getAttribute($key);
@@ -220,7 +347,11 @@ trait HasDimensions
         $attributes = parent::attributesToArray();
 
         foreach (array_keys($this->getArrayableItems(DeclarationReader::of(static::class)->attributes)) as $attribute) {
-            $attributes[$attribute] = $this->getAttribute($attribute);
+            if ($this->dimensionalValueIsLoaded($attribute)) {
+                $attributes[$attribute] = $this->getAttribute($attribute);
+            } else {
+                unset($attributes[$attribute]);
+            }
         }
 
         return $attributes;
@@ -241,7 +372,11 @@ trait HasDimensions
 
     public function getDimensionalValue(string $attribute, array|Coordinate $at = [], bool $fallback = false): mixed
     {
-        return $this->findDimensionalValue($attribute, $this->getModelDimensions()->coordinate($attribute, $at), $fallback)[1];
+        $coordinate = $this->getModelDimensions()->coordinate($attribute, $at);
+
+        return $fallback
+            ? $this->readDimensionalValue($attribute, $coordinate)
+            : $this->findDimensionalValue($attribute, $coordinate, false)[1];
     }
 
     public function getDimensionalValueOrFail(string $attribute, array|Coordinate $at = [], bool $fallback = false): mixed
@@ -524,6 +659,10 @@ trait HasDimensions
             parent::refresh();
 
             $this->dimensionalChanges = [];
+
+            if (self::usesVariants()) {
+                $this->forgetVariants();
+            }
         }
 
         return $this;
@@ -575,6 +714,7 @@ trait HasDimensions
 
         if ($event === 'deleting' && $result !== false) {
             $this->deleteDimensionalRows();
+            $this->dimensionalModelDeleting();
         }
 
         return $result;
@@ -605,7 +745,9 @@ trait HasDimensions
      */
     public function replicate(?array $except = null): static
     {
-        $replica = parent::replicate($except);
+        // Dimensional columns (JSON storage) are not copied as columns: the
+        // values are added below as changes, like in every storage.
+        $replica = parent::replicate([...($except ?? []), ...$this->getDimensionalAttributes()]);
 
         // Eloquent copies loaded relations; these rows belong to this model.
         foreach ($this->dimensionalRowRelations() as $relation) {
@@ -642,6 +784,239 @@ trait HasDimensions
         $this->eagerLoadDimensionalValues($query, $at === [] ? [[]] : array_values($at));
     }
 
+    /**
+     * Compare a dimensional value. By default the value a read shows
+     * ($model->volume): the current coordinate (or the given values, the
+     * context filling the rest), with fallback. With $fallback false, only
+     * the value stored exactly at that coordinate. A null value with "="
+     * or "!=" tests for a missing or present value.
+     *
+     * The candidates are computed when the scope is called, so a query
+     * built within() some values keeps them.
+     *
+     * Operands are strings, finite numbers, backed enums or Stringable
+     * objects. Values compare like the storage's columns.
+     *
+     * @param  Builder<static>  $query
+     * @param  array<string, string>|Coordinate  $at
+     */
+    #[Scope]
+    protected function whereDimensional(
+        Builder $query,
+        string $attribute,
+        string $operator,
+        mixed $value,
+        array|Coordinate $at = [],
+        bool $fallback = true,
+    ): void {
+        $this->addDimensionalWhere($query, $attribute, $operator, $value, $at, $fallback, 'and');
+    }
+
+    /**
+     * @param  Builder<static>  $query
+     * @param  array<string, string>|Coordinate  $at
+     */
+    #[Scope]
+    protected function orWhereDimensional(
+        Builder $query,
+        string $attribute,
+        string $operator,
+        mixed $value,
+        array|Coordinate $at = [],
+        bool $fallback = true,
+    ): void {
+        $this->addDimensionalWhere($query, $attribute, $operator, $value, $at, $fallback, 'or');
+    }
+
+    /**
+     * Models with a value stored exactly at the coordinate.
+     *
+     * @param  Builder<static>  $query
+     * @param  array<string, string>|Coordinate  $at
+     */
+    #[Scope]
+    protected function whereHasDimensionalValue(Builder $query, string $attribute, array|Coordinate $at = []): void
+    {
+        $this->addDimensionalWhere($query, $attribute, '!=', null, $at, false, 'and');
+    }
+
+    /**
+     * Models without a value stored exactly at the coordinate.
+     *
+     * @param  Builder<static>  $query
+     * @param  array<string, string>|Coordinate  $at
+     */
+    #[Scope]
+    protected function whereDoesntHaveDimensionalValue(Builder $query, string $attribute, array|Coordinate $at = []): void
+    {
+        $this->addDimensionalWhere($query, $attribute, '=', null, $at, false, 'and');
+    }
+
+    /**
+     * Order by a dimensional value, with fallback unless $fallback is
+     * false. Missing values sort last in both directions, on every
+     * database.
+     *
+     * @param  Builder<static>  $query
+     * @param  array<string, string>|Coordinate  $at
+     */
+    #[Scope]
+    protected function orderByDimensional(
+        Builder $query,
+        string $attribute,
+        string $direction = 'asc',
+        array|Coordinate $at = [],
+        bool $fallback = true,
+    ): void {
+        $direction = strtolower($direction);
+
+        if (! in_array($direction, ['asc', 'desc'], true)) {
+            throw new InvalidArgumentException("Order direction must be \"asc\" or \"desc\", [{$direction}] given.");
+        }
+
+        if (($target = $this->dimensionalVariantTarget($attribute, $at, $fallback)) !== null) {
+            $order = $this->variantOrderSql($query, $attribute, $target, $direction);
+
+            if ($order === null) {
+                return;
+            }
+
+            [$sql, $bindings] = $order;
+        } else {
+            [$sql, $bindings] = $this->orderDimensionalSql($query, $this->dimensionalQueryValue($query, $attribute, $at, $fallback), $direction);
+        }
+
+        $query->orderByRaw($sql, $bindings);
+    }
+
+    /**
+     * Dimensional values keyed by $key (the primary key by default), read
+     * in one query without hydrating models, with fallback unless
+     * $fallback is false. Values are typed like model reads.
+     *
+     * @param  Builder<static>  $query
+     * @param  array<string, string>|Coordinate  $at
+     * @return Collection<array-key, mixed>
+     */
+    #[Scope]
+    protected function pluckDimensional(
+        Builder $query,
+        string $attribute,
+        ?string $key = null,
+        array|Coordinate $at = [],
+        bool $fallback = true,
+    ): Collection {
+        return $this->pluckDimensionalValues(
+            clone $query,
+            $attribute,
+            $this->dimensionalQueryCandidates($attribute, $at, $fallback),
+            $this->qualifyColumn($key ?? $this->getKeyName()),
+        );
+    }
+
+    /**
+     * Models whose value is one of the operands, with fallback unless
+     * $fallback is false. A missing value matches neither whereDimensionalIn()
+     * nor whereDimensionalNotIn(). Like whereIn(), an empty list matches
+     * nothing (whereDimensionalNotIn(): everything).
+     *
+     * @param  Builder<static>  $query
+     * @param  iterable<mixed>  $values
+     * @param  array<string, string>|Coordinate  $at
+     */
+    #[Scope]
+    protected function whereDimensionalIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool $fallback = true): void
+    {
+        $this->addDimensionalWhereIn($query, $attribute, $values, $at, $fallback, 'and', false);
+    }
+
+    /**
+     * @param  Builder<static>  $query
+     * @param  iterable<mixed>  $values
+     * @param  array<string, string>|Coordinate  $at
+     */
+    #[Scope]
+    protected function orWhereDimensionalIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool $fallback = true): void
+    {
+        $this->addDimensionalWhereIn($query, $attribute, $values, $at, $fallback, 'or', false);
+    }
+
+    /**
+     * @param  Builder<static>  $query
+     * @param  iterable<mixed>  $values
+     * @param  array<string, string>|Coordinate  $at
+     */
+    #[Scope]
+    protected function whereDimensionalNotIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool $fallback = true): void
+    {
+        $this->addDimensionalWhereIn($query, $attribute, $values, $at, $fallback, 'and', true);
+    }
+
+    /**
+     * @param  Builder<static>  $query
+     * @param  iterable<mixed>  $values
+     * @param  array<string, string>|Coordinate  $at
+     */
+    #[Scope]
+    protected function orWhereDimensionalNotIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool $fallback = true): void
+    {
+        $this->addDimensionalWhereIn($query, $attribute, $values, $at, $fallback, 'or', true);
+    }
+
+    /**
+     * Add the attribute's value as the column $as, with fallback unless
+     * $fallback is false, typed like model reads once the models are
+     * fetched (get(), first(), paginate()). $as must not be a dimensional
+     * attribute: $model->{attribute} reads the storage, not the column.
+     * Without a select yet, the model's columns are selected first.
+     *
+     * @param  Builder<static>  $query
+     * @param  array<string, string>|Coordinate  $at
+     */
+    #[Scope]
+    protected function selectDimensional(Builder $query, string $attribute, string $as, array|Coordinate $at = [], bool $fallback = true): void
+    {
+        if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $as) !== 1) {
+            throw new InvalidArgumentException("[{$as}] is not a valid column alias.");
+        }
+
+        if ($this->isDimensionalAttribute($as)) {
+            throw new InvalidArgumentException("Select [{$attribute}] as another name than [{$as}]: [{$as}] is a dimensional attribute, read from its storage.");
+        }
+
+        $candidates = $this->dimensionalQueryCandidates($attribute, $at, $fallback);
+
+        if ($query->getQuery()->columns === null) {
+            $query->select($query->qualifyColumn('*'));
+        }
+
+        $this->selectDimensionalValue($query, $attribute, $candidates, $as);
+    }
+
+    /**
+     * Give each fetched model the typed value of the column $as, as if it
+     * had been read, without making the model dirty.
+     *
+     * @param  Builder<static>  $query
+     * @param  Closure(mixed): mixed  $cast  Raw selected value => typed value.
+     *
+     * @internal
+     */
+    protected static function castSelectedDimensionalValue(Builder $query, string $as, Closure $cast): void
+    {
+        $query->afterQuery(static function (mixed $result) use ($as, $cast): void {
+            if (! is_iterable($result)) {
+                return;
+            }
+
+            foreach ($result as $model) {
+                if ($model instanceof Model && array_key_exists($as, $attributes = $model->getAttributes())) {
+                    $model->setRawAttributes([...$attributes, $as => $cast($attributes[$as])], true);
+                }
+            }
+        });
+    }
+
     /*
      | Internals
      */
@@ -657,6 +1032,35 @@ trait HasDimensions
         }
 
         return $this->storedDimensionalValue($attribute, $coordinate);
+    }
+
+    /**
+     * The value a read at the coordinate shows, with fallback. A saved
+     * HasVariants model without unsaved changes of the attribute reads it
+     * at the coordinate its variant names, without trying candidates.
+     */
+    private function readDimensionalValue(string $attribute, Coordinate $coordinate): mixed
+    {
+        if (self::usesVariants() && $this->exists && ! $this->hasUnsavedDimensionalValue($attribute)) {
+            [$served, $source] = $this->variantSource($attribute, $coordinate);
+
+            if ($served) {
+                return $source === null ? null : $this->dimensionalValue($attribute, $source);
+            }
+        }
+
+        return $this->findDimensionalValue($attribute, $coordinate, true)[1];
+    }
+
+    private function hasUnsavedDimensionalValue(string $attribute): bool
+    {
+        foreach ($this->dimensionalChanges as $changes) {
+            if (array_key_exists($attribute, $changes)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -718,6 +1122,7 @@ trait HasDimensions
         $this->dimensionalWriteStored = true;
 
         $this->writeDimensionalValues($changes);
+        $this->dimensionalValuesWritten($changes);
 
         // No listener ran since beginDimensionalWrite(), so every change
         // written is still pending with the same value.
@@ -732,6 +1137,40 @@ trait HasDimensions
         if ($this->dimensionalSaveDepth > 0) {
             $this->dimensionalWriteLog[] = $changes;
         }
+    }
+
+    /**
+     * Called in the save's transaction once the changes are written, the
+     * model's own row included: variants are materialized.
+     *
+     * @param  array<string, array<string, mixed>>  $changes  Coordinate key => attribute => value (null: forgotten).
+     */
+    private function dimensionalValuesWritten(array $changes): void
+    {
+        if (self::usesVariants()) {
+            $this->materializeVariants($changes);
+        }
+    }
+
+    /**
+     * Called once "deleting" listeners allowed a delete, after the value
+     * rows are deleted: a model deleted for good loses its variants.
+     */
+    private function dimensionalModelDeleting(): void
+    {
+        if (self::usesVariants() && (! method_exists($this, 'isForceDeleting') || $this->isForceDeleting())) {
+            $this->deleteVariants();
+        }
+    }
+
+    /**
+     * Whether the class uses HasVariants.
+     */
+    private static function usesVariants(): bool
+    {
+        static $uses = [];
+
+        return $uses[static::class] ??= isset(class_uses_recursive(static::class)[HasVariants::class]);
     }
 
     /**
@@ -875,10 +1314,10 @@ trait HasDimensions
     }
 
     /**
-     * What a failed save restores: whether the model existed, its key and
-     * the loaded value rows.
+     * What a failed save restores: whether the model existed, its key, the
+     * dimensional columns (JSON storage) and the loaded value rows.
      *
-     * @return array{exists: bool, key: array<string, mixed>, relations: array<string, mixed>}
+     * @return array{exists: bool, key: array<string, mixed>, attributes: array<string, mixed>, original: array<string, mixed>, relations: array<string, mixed>}
      */
     private function dimensionalStorageSnapshot(): array
     {
@@ -888,18 +1327,27 @@ trait HasDimensions
             $relations[$relation] = $this->relations[$relation] ?? null;
         }
 
+        $dimensional = DeclarationReader::of(static::class)->attributes;
+
         return [
             'exists' => $this->exists,
             'key' => array_intersect_key($this->attributes, [$this->getKeyName() => true]),
+            'attributes' => array_intersect_key($this->attributes, $dimensional),
+            'original' => array_intersect_key($this->original, $dimensional),
             'relations' => $relations,
         ];
     }
 
     /**
-     * @param  array{exists: bool, key: array<string, mixed>, relations: array<string, mixed>}  $before
+     * @param  array{exists: bool, key: array<string, mixed>, attributes: array<string, mixed>, original: array<string, mixed>, relations: array<string, mixed>}  $before
      */
     private function restoreAfterFailedDimensionalSave(array $before, int $logged): void
     {
+        $dimensional = DeclarationReader::of(static::class)->attributes;
+
+        $this->attributes = array_replace(array_diff_key($this->attributes, $dimensional), $before['attributes']);
+        $this->original = array_replace(array_diff_key($this->original, $dimensional), $before['original']);
+
         // The insert was rolled back: the model is new again.
         if (! $before['exists'] && $this->exists) {
             $this->exists = false;
@@ -955,6 +1403,164 @@ trait HasDimensions
         }
 
         return $values;
+    }
+
+    /**
+     * The coordinate keys a query tries, in order: the attribute's
+     * coordinate at the given values, and its fallbacks when asked.
+     *
+     * @param  array<string, string>|Coordinate  $at
+     * @return non-empty-list<string>
+     */
+    private function dimensionalQueryCandidates(string $attribute, array|Coordinate $at, bool $fallback): array
+    {
+        $dimensions = $this->getModelDimensions();
+        $coordinate = $dimensions->coordinate($attribute, $at);
+
+        if (! $fallback) {
+            return [$coordinate->key()];
+        }
+
+        return array_map(static fn (Coordinate $candidate): string => $candidate->key(), $dimensions->candidates($attribute, $coordinate));
+    }
+
+    /**
+     * @param  Builder<static>  $query
+     * @param  array<string, string>|Coordinate  $at
+     * @return array{0: string, 1: list<mixed>}
+     */
+    private function dimensionalQueryValue(Builder $query, string $attribute, array|Coordinate $at, bool $fallback): array
+    {
+        return $this->dimensionalValueSql($query, $attribute, $this->dimensionalQueryCandidates($attribute, $at, $fallback));
+    }
+
+    /**
+     * A HasVariants model's copied variant column, when a query with
+     * fallback at a served context can compare it instead.
+     *
+     * @param  array<string, string>|Coordinate  $at
+     * @return array{0: mixed, 1: string, 2: array<string, int>|null}|null
+     */
+    private function dimensionalVariantTarget(string $attribute, array|Coordinate $at, bool $fallback): ?array
+    {
+        return $fallback && self::usesVariants() ? $this->variantQueryTarget($attribute, $at) : null;
+    }
+
+    /**
+     * @param  Builder<static>  $query
+     * @param  array<string, string>|Coordinate  $at
+     */
+    private function addDimensionalWhere(
+        Builder $query,
+        string $attribute,
+        string $operator,
+        mixed $value,
+        array|Coordinate $at,
+        bool $fallback,
+        string $boolean,
+    ): void {
+        $operator = strtolower(trim($operator));
+
+        if (! in_array($operator, ['=', '!=', '<>', '<', '>', '<=', '>=', 'like', 'not like', 'ilike', 'not ilike'], true)) {
+            throw new InvalidArgumentException("Unsupported dimensional query operator [{$operator}].");
+        }
+
+        if (str_contains($operator, 'ilike') && $query->getConnection()->getDriverName() !== 'pgsql') {
+            throw new InvalidArgumentException("Operator [{$operator}] is only supported on PostgreSQL.");
+        }
+
+        if (($target = $this->dimensionalVariantTarget($attribute, $at, $fallback)) !== null) {
+            [$condition, $bindings] = $value === null
+                ? $this->variantConditionSql($query, $attribute, $target, '{column} is not null', [], match ($operator) {
+                    '=' => true,
+                    '!=', '<>' => false,
+                    default => throw new InvalidArgumentException("Operator [{$operator}] cannot be compared with null."),
+                })
+                : $this->variantConditionSql($query, $attribute, $target, "{column} {$operator} ?", [self::dimensionalOperand($operator, $value)]);
+
+            $query->whereRaw($condition, $bindings, $boolean);
+
+            return;
+        }
+
+        $sql = $this->dimensionalQueryValue($query, $attribute, $at, $fallback);
+
+        if ($value === null) {
+            $null = match ($operator) {
+                '=' => 'is null',
+                '!=', '<>' => 'is not null',
+                default => throw new InvalidArgumentException("Operator [{$operator}] cannot be compared with null."),
+            };
+
+            $query->whereRaw("{$sql[0]} {$null}", $sql[1], $boolean);
+
+            return;
+        }
+
+        [$condition, $bindings] = $this->compareDimensionalSql($query, $sql, $operator, self::dimensionalOperand($operator, $value));
+
+        $query->whereRaw($condition, $bindings, $boolean);
+    }
+
+    /**
+     * @param  Builder<static>  $query
+     * @param  iterable<mixed>  $values
+     * @param  array<string, string>|Coordinate  $at
+     */
+    private function addDimensionalWhereIn(
+        Builder $query,
+        string $attribute,
+        iterable $values,
+        array|Coordinate $at,
+        bool $fallback,
+        string $boolean,
+        bool $not,
+    ): void {
+        $operands = [];
+
+        foreach ($values as $value) {
+            $operands[] = self::dimensionalOperand('=', $value);
+        }
+
+        // Checked even when the list is empty.
+        $target = $this->dimensionalVariantTarget($attribute, $at, $fallback);
+        $sql = $target === null ? $this->dimensionalQueryValue($query, $attribute, $at, $fallback) : null;
+
+        if ($operands === []) {
+            $query->whereRaw($not ? '1 = 1' : '0 = 1', [], $boolean);
+
+            return;
+        }
+
+        $operands = array_values(array_unique($operands, SORT_REGULAR));
+        [$condition, $bindings] = $sql === null
+            ? $this->variantConditionSql($query, $attribute, $target, '{column} '.($not ? 'not in' : 'in').' ('.implode(', ', array_fill(0, count($operands), '?')).')', $operands)
+            : $this->compareDimensionalInSql($query, $sql, $operands, $not);
+
+        $query->whereRaw($condition, $bindings, $boolean);
+    }
+
+    /**
+     * Values compare with strings and numbers. Backed enums compare by
+     * value, Stringable objects as strings.
+     */
+    private static function dimensionalOperand(string $operator, mixed $value): string|int|float
+    {
+        if ($value instanceof BackedEnum) {
+            $value = $value->value;
+        } elseif ($value instanceof Stringable) {
+            $value = (string) $value;
+        }
+
+        if (! is_string($value) && ! is_int($value) && ! (is_float($value) && is_finite($value))) {
+            throw new InvalidArgumentException('Dimensional values can be compared with strings and finite numbers, ['.get_debug_type($value).'] given.');
+        }
+
+        if (str_contains($operator, 'like') && ! is_string($value)) {
+            throw new InvalidArgumentException("Operator [{$operator}] needs a string, [".get_debug_type($value).'] given.');
+        }
+
+        return $value;
     }
 
     /**

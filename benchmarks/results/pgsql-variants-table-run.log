@@ -1,0 +1,169 @@
+[12:57:25] === pgsql: variants_table ===
+[12:57:25] Seeding 1000000 wines (pgsql, variants_table)…
+[12:57:36]   … wine 51000 of 1000000, 11 s
+[12:57:36]   … wine 50500 of 1000000, 11 s
+[12:57:36]   … wine 50000 of 1000000, 11 s
+[12:57:37]   … wine 52000 of 1000000, 12 s
+[12:57:37]   … wine 51500 of 1000000, 12 s
+[12:57:37]   … wine 52500 of 1000000, 12 s
+[12:57:51]   … wine 102000 of 1000000, 26 s
+[12:57:52]   … wine 101500 of 1000000, 27 s
+[12:57:52]   … wine 101000 of 1000000, 27 s
+[12:57:52]   … wine 103000 of 1000000, 27 s
+[12:57:53]   … wine 102500 of 1000000, 28 s
+[12:57:53]   … wine 103500 of 1000000, 28 s
+[12:58:06]   … wine 153000 of 1000000, 41 s
+[12:58:07]   … wine 152500 of 1000000, 43 s
+[12:58:08]   … wine 152000 of 1000000, 43 s
+[12:58:08]   … wine 153500 of 1000000, 43 s
+[12:58:08]   … wine 154000 of 1000000, 43 s
+[12:58:08]   … wine 154500 of 1000000, 43 s
+[12:58:20]   … wine 204000 of 1000000, 55 s
+[12:58:21]   … wine 205000 of 1000000, 56 s
+[12:58:22]   … wine 205500 of 1000000, 57 s
+[12:58:22]   … wine 203000 of 1000000, 57 s
+[12:58:22]   … wine 204500 of 1000000, 57 s
+[12:58:22]   … wine 203500 of 1000000, 57 s
+[12:58:34]   … wine 255000 of 1000000, 70 s
+[12:58:36]   … wine 256000 of 1000000, 71 s
+[12:58:36]   … wine 256500 of 1000000, 71 s
+[12:58:37]   … wine 254000 of 1000000, 72 s
+[12:58:37]   … wine 255500 of 1000000, 72 s
+[12:58:37]   … wine 254500 of 1000000, 72 s
+[12:58:48]   … wine 306000 of 1000000, 83 s
+[12:58:49]   … wine 307000 of 1000000, 84 s
+[12:58:50]   … wine 307500 of 1000000, 85 s
+[12:58:50]   … wine 305500 of 1000000, 85 s
+[12:58:50]   … wine 305000 of 1000000, 85 s
+[12:58:50]   … wine 306500 of 1000000, 85 s
+[12:59:01]   … wine 357000 of 1000000, 96 s
+[12:59:02]   … wine 358000 of 1000000, 97 s
+[12:59:03]   … wine 356500 of 1000000, 98 s
+[12:59:03]   … wine 358500 of 1000000, 98 s
+[12:59:03]   … wine 357500 of 1000000, 98 s
+[12:59:04]   … wine 356000 of 1000000, 99 s
+[12:59:16]   … wine 408000 of 1000000, 111 s
+[12:59:18]   … wine 409000 of 1000000, 113 s
+[12:59:19]   … wine 407500 of 1000000, 114 s
+[12:59:20]   … wine 408500 of 1000000, 115 s
+[12:59:20]   … wine 409500 of 1000000, 115 s
+[12:59:21]   … wine 407000 of 1000000, 116 s
+[12:59:38]   … wine 459000 of 1000000, 133 s
+[12:59:39]   … wine 460000 of 1000000, 134 s
+[12:59:40]   … wine 459500 of 1000000, 135 s
+[12:59:40]   … wine 458500 of 1000000, 135 s
+[12:59:40]   … wine 460500 of 1000000, 135 s
+[12:59:41]   … wine 458000 of 1000000, 136 s
+[12:59:51]   … wine 510000 of 1000000, 146 s
+[12:59:52]   … wine 511000 of 1000000, 147 s
+[12:59:53]   … wine 510500 of 1000000, 148 s
+[12:59:53]   … wine 509500 of 1000000, 148 s
+[12:59:53]   … wine 511500 of 1000000, 148 s
+[12:59:54]   … wine 509000 of 1000000, 149 s
+[13:00:03]   … wine 561000 of 1000000, 158 s
+[13:00:04]   … wine 562000 of 1000000, 159 s
+[13:00:05]   … wine 561500 of 1000000, 160 s
+[13:00:06]   … wine 560500 of 1000000, 161 s
+[13:00:06]   … wine 562500 of 1000000, 161 s
+[13:00:06]   … wine 560000 of 1000000, 161 s
+[13:00:16]   … wine 612000 of 1000000, 171 s
+[13:00:17]   … wine 613000 of 1000000, 173 s
+[13:00:18]   … wine 612500 of 1000000, 174 s
+[13:00:19]   … wine 611500 of 1000000, 174 s
+[13:00:19]   … wine 613500 of 1000000, 174 s
+[13:00:19]   … wine 611000 of 1000000, 174 s
+[13:00:29]   … wine 663000 of 1000000, 184 s
+[13:00:31]   … wine 664000 of 1000000, 186 s
+[13:00:32]   … wine 663500 of 1000000, 188 s
+[13:00:33]   … wine 662500 of 1000000, 188 s
+[13:00:33]   … wine 664500 of 1000000, 188 s
+[13:00:34]   … wine 662000 of 1000000, 189 s
+[13:00:50]   … wine 714000 of 1000000, 205 s
+[13:00:54]   … wine 715000 of 1000000, 210 s
+[13:00:55]   … wine 714500 of 1000000, 211 s
+[13:00:56]   … wine 713500 of 1000000, 211 s
+[13:00:56]   … wine 715500 of 1000000, 211 s
+[13:00:56]   … wine 713000 of 1000000, 212 s
+[13:01:13]   … wine 765000 of 1000000, 228 s
+[13:01:18]   … wine 766000 of 1000000, 233 s
+[13:01:20]   … wine 765500 of 1000000, 235 s
+[13:01:20]   … wine 764500 of 1000000, 235 s
+[13:01:21]   … wine 766500 of 1000000, 236 s
+[13:01:22]   … wine 764000 of 1000000, 237 s
+[13:01:37]   … wine 816000 of 1000000, 252 s
+[13:01:41]   … wine 817000 of 1000000, 257 s
+[13:01:43]   … wine 816500 of 1000000, 258 s
+[13:01:43]   … wine 815500 of 1000000, 258 s
+[13:01:44]   … wine 817500 of 1000000, 259 s
+[13:01:45]   … wine 815000 of 1000000, 260 s
+[13:01:58]   … wine 867000 of 1000000, 273 s
+[13:02:03]   … wine 868000 of 1000000, 279 s
+[13:02:05]   … wine 867500 of 1000000, 280 s
+[13:02:06]   … wine 866500 of 1000000, 281 s
+[13:02:07]   … wine 868500 of 1000000, 282 s
+[13:02:07]   … wine 866000 of 1000000, 282 s
+[13:02:21]   … wine 918000 of 1000000, 296 s
+[13:02:27]   … wine 919000 of 1000000, 302 s
+[13:02:30]   … wine 918500 of 1000000, 305 s
+[13:02:30]   … wine 917500 of 1000000, 305 s
+[13:02:31]   … wine 917000 of 1000000, 306 s
+[13:02:31]   … wine 919500 of 1000000, 306 s
+[13:02:40]   … wine 969000 of 1000000, 315 s
+[13:02:46]   … wine 970000 of 1000000, 321 s
+[13:02:47]   … wine 969500 of 1000000, 322 s
+[13:02:48]   … wine 968500 of 1000000, 323 s
+[13:02:48]   … wine 968000 of 1000000, 323 s
+[13:02:48]   … wine 970500 of 1000000, 323 s
+[13:02:54]   … wine 1000000 of 1000000, 329 s
+[13:11:55] Analyzing…
+[13:12:44] Seeded in 870 s: 23.34 GB.
+[13:13:14] list flat lazy           A  full  1046.13  handle  1043.24  data  1021.55  db   863.05  eloquent  160.29  q 973  mem   9.2 MB  (25 runs)
+[13:13:43] list flat lazy           B  full  1114.15  handle  1108.49  data  1088.18  db   818.40  eloquent  270.91  q 973  mem   9.2 MB  (25 runs)
+[13:14:12] list flat lazy           C  full  1125.65  handle  1120.09  data  1104.70  db   826.71  eloquent  278.23  q 973  mem   9.4 MB  (25 runs)
+[13:14:20] list flat eager          A  full   278.00  handle   275.16  data   262.18  db   216.16  eloquent   45.48  q  51  mem   6.7 MB  (25 runs)
+[13:14:28] list flat eager          B  full   293.70  handle   290.86  data   276.38  db   230.13  eloquent   46.09  q  51  mem   6.8 MB  (25 runs)
+[13:14:36] list flat eager          C  full   317.55  handle   314.23  data   299.62  db   252.50  eloquent   47.03  q  51  mem   6.9 MB  (25 runs)
+[13:15:09] list dimensional lazy    A  full  1220.63  handle  1217.78  data  1203.44  db  1062.73  eloquent  135.74  q 973  mem   9.1 MB  (25 runs)
+[13:15:41] list dimensional lazy    B  full  1158.65  handle  1155.76  data  1142.25  db   991.28  eloquent  142.24  q 973  mem   9.1 MB  (25 runs)
+[13:16:15] list dimensional lazy    C  full  1275.28  handle  1271.39  data  1255.04  db  1028.21  eloquent  226.83  q 972  mem   9.3 MB  (25 runs)
+[13:16:27] list dimensional eager   A  full   460.19  handle   457.11  data   437.91  db   395.09  eloquent   47.45  q  53  mem   6.7 MB  (25 runs)
+[13:16:40] list dimensional eager   B  full   473.64  handle   470.80  data   454.67  db   402.74  eloquent   51.51  q  49  mem   6.7 MB  (25 runs)
+[13:16:52] list dimensional eager   C  full   479.98  handle   474.91  data   459.42  db   409.24  eloquent   49.35  q  53  mem   6.9 MB  (25 runs)
+[13:17:16] list search lazy         A  full  2292.32  handle  2289.46  data  2275.03  db  2139.93  eloquent  135.10  q 972  mem   9.2 MB  (7 runs)
+[13:17:36] list search lazy         B  full  2209.37  handle  2206.62  data  2186.84  db  2064.55  eloquent  119.65  q 974  mem   9.2 MB  (7 runs)
+[13:17:55] list search lazy         C  full  2292.14  handle  2286.61  data  2265.01  db  2023.56  eloquent  241.46  q 974  mem   9.3 MB  (7 runs)
+[13:18:07] list search eager        A  full  1430.13  handle  1427.31  data  1413.48  db  1366.87  eloquent   46.61  q  51  mem   6.8 MB  (7 runs)
+[13:18:19] list search eager        B  full  1506.50  handle  1503.67  data  1489.38  db  1434.46  eloquent   54.92  q  55  mem   6.7 MB  (7 runs)
+[13:18:31] list search eager        C  full  1479.77  handle  1476.80  data  1461.54  db  1416.26  eloquent   50.69  q  55  mem   6.9 MB  (7 runs)
+[13:18:38] list complex lazy        A  full  1089.81  handle  1086.96  data  1071.45  db   959.71  eloquent   67.01  q 514  mem   5.2 MB  (7 runs)
+[13:18:44] list complex lazy        B  full   898.58  handle   895.67  data   883.39  db   762.95  eloquent   45.93  q 318  mem   3.5 MB  (7 runs)
+[13:18:51] list complex lazy        C  full   863.46  handle   857.48  data   838.02  db   832.63  eloquent   69.08  q 523  mem   5.4 MB  (7 runs)
+[13:18:55] list complex eager       A  full   440.10  handle   437.17  data   423.96  db   366.19  eloquent   45.48  q  76  mem   4.1 MB  (7 runs)
+[13:18:58] list complex eager       B  full   411.61  handle   408.62  data   394.61  db   321.57  eloquent   32.14  q  38  mem   2.8 MB  (7 runs)
+[13:19:02] list complex eager       C  full   467.14  handle   464.24  data   449.15  db   382.72  eloquent   47.32  q  76  mem   4.2 MB  (7 runs)
+[13:19:05] api 100                  A  full   118.03  handle   115.35  data   101.38  db    43.32  eloquent   58.22  q  48  mem   8.3 MB  (25 runs)
+[13:19:08] api 100                  B  full   112.47  handle   109.76  data    96.73  db    38.45  eloquent   57.86  q  48  mem   8.3 MB  (25 runs)
+[13:19:11] api 100                  C  full   113.33  handle   110.70  data    97.55  db    39.10  eloquent   58.30  q  48  mem   8.5 MB  (25 runs)
+[13:19:13] show                     A  full    35.09  handle    32.38  data    17.90  db    14.35  eloquent    3.53  q  27  mem   1.2 MB  (50 runs)
+[13:19:15] show                     B  full    35.70  handle    33.08  data    18.36  db    14.65  eloquent    3.61  q  27  mem   1.2 MB  (50 runs)
+[13:19:17] show                     C  full    35.66  handle    32.84  data    18.09  db    14.38  eloquent    3.67  q  27  mem   1.2 MB  (50 runs)
+[13:19:19] show 3 locales           A  full    30.50  handle    27.90  data    13.81  db    10.94  eloquent    2.88  q  22  mem   1.1 MB  (50 runs)
+[13:19:21] show 3 locales           B  full    31.04  handle    28.46  data    13.77  db    10.88  eloquent    2.90  q  22  mem   1.1 MB  (50 runs)
+[13:19:22] show 3 locales           C  full    30.82  handle    28.18  data    13.68  db    10.72  eloquent    2.90  q  22  mem   1.1 MB  (50 runs)
+[13:19:25] report brands            A  full   384.31  handle   378.03  data   360.44  db   354.91  eloquent    6.00  q  10  mem   1.0 MB  (5 runs)
+[13:19:27] report brands            B  full   344.26  handle   337.52  data   320.94  db   314.56  eloquent    6.07  q  10  mem   1.0 MB  (5 runs)
+[13:19:29] report brands            C  full   362.11  handle   355.38  data   338.03  db   332.91  eloquent    5.17  q  10  mem   1.0 MB  (5 runs)
+[13:19:35] deep page                A  full   979.56  handle   976.56  data   959.66  db   911.89  eloquent   47.77  q  46  mem   6.7 MB  (5 runs)
+[13:19:41] deep page                B  full   884.07  handle   881.22  data   867.76  db   817.31  eloquent   52.06  q  46  mem   6.7 MB  (5 runs)
+[13:19:46] deep page                C  full   891.27  handle   888.45  data   874.86  db   827.18  eloquent   45.41  q  46  mem   6.9 MB  (5 runs)
+[13:19:59] export 10k               A  full  1978.50  handle  1975.77  data  1960.62  db   506.89  eloquent 1457.38  q 116  mem  34.5 MB  (5 runs)
+[13:20:11] export 10k               B  full  1996.03  handle  1993.15  data  1979.51  db   521.40  eloquent 1470.68  q 116  mem  34.5 MB  (5 runs)
+[13:20:23] export 10k               C  full  2047.17  handle  2044.35  data  2031.33  db   528.86  eloquent 1506.64  q 116  mem  33.8 MB  (5 runs)
+[13:20:24] create                   B  full    31.36  handle    28.67  data    15.73  db    11.41  eloquent    4.28  q  19  mem   1.0 MB  (30 runs)
+[13:20:31] import 100               B  full  1221.43  handle  1218.60  data   984.67  db   783.90  eloquent  202.46  q 1306  mem   8.4 MB  (5 runs)
+[13:20:32] update                   B  full    27.58  handle    24.96  data    10.48  db     8.45  eloquent    2.04  q  16  mem   1.0 MB  (30 runs)
+[13:20:34] edit content             B  full    34.55  handle    31.79  data    15.23  db    12.12  eloquent    3.13  q  19  mem   1.1 MB  (30 runs)
+[13:20:34] delete                   B  full    19.84  handle    17.25  data     3.17  db     2.25  eloquent    0.90  q   9  mem   0.9 MB  (30 runs)
+[13:20:35] restore                  B  full    18.26  handle    15.62  data     4.00  db     2.74  eloquent    1.25  q   8  mem   0.9 MB  (30 runs)
+[13:20:36] force delete             B  full    23.86  handle    21.21  data     9.76  db     7.87  eloquent    1.87  q  13  mem   0.9 MB  (30 runs)
+[13:20:37] Dropped the pgsql benchmark data.

@@ -1,0 +1,74 @@
+{
+    "db": "pgsql",
+    "case": "json",
+    "wines": 1000000,
+    "seed_seconds": 163.4,
+    "version": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+    "bytes": 15294521344,
+    "tables": {
+        "brands": {
+            "rows": 5000,
+            "bytes": 1245184
+        },
+        "cache": {
+            "rows": 0,
+            "bytes": 24576
+        },
+        "cache_locks": {
+            "rows": 0,
+            "bytes": 24576
+        },
+        "grape_varieties": {
+            "rows": 1500,
+            "bytes": 737280
+        },
+        "grape_variety_wine": {
+            "rows": 1996527,
+            "bytes": 219373568
+        },
+        "media": {
+            "rows": 6604570,
+            "bytes": 1172725760
+        },
+        "media_wine": {
+            "rows": 6604570,
+            "bytes": 1382080512
+        },
+        "permission_role": {
+            "rows": 46,
+            "bytes": 57344
+        },
+        "permissions": {
+            "rows": 20,
+            "bytes": 73728
+        },
+        "places": {
+            "rows": 3030,
+            "bytes": 1040384
+        },
+        "role_user": {
+            "rows": 200,
+            "bytes": 65536
+        },
+        "roles": {
+            "rows": 5,
+            "bytes": 73728
+        },
+        "sessions": {
+            "rows": 1,
+            "bytes": 98304
+        },
+        "settings": {
+            "rows": 30,
+            "bytes": 81920
+        },
+        "users": {
+            "rows": 200,
+            "bytes": 106496
+        },
+        "wines": {
+            "rows": 1000000,
+            "bytes": 12516712448
+        }
+    }
+}

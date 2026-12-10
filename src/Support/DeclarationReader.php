@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Tipi\ContentDimensions\Support;
 
+use Illuminate\Database\Eloquent\Relations\Relation;
 use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionMethod;
+use ReflectionNamedType;
 use Tipi\ContentDimensions\Attributes\Dimensional;
 use Tipi\ContentDimensions\Attributes\FallbackOrder;
 use Tipi\ContentDimensions\Attributes\FallbackResolver;
@@ -27,6 +29,10 @@ use Tipi\ContentDimensions\Exceptions\InvalidDimensionalModelException;
  *
  * An attribute is declared in one form only: listing it both in a
  * #[Dimensional] attribute and in dimensionalAttributes() is a conflict.
+ *
+ * A declared name that is a relation method of the class (a public method
+ * whose return type is a Relation) declares a dimensional relation, not
+ * an attribute.
  *
  * @internal
  */
@@ -105,8 +111,17 @@ final class DeclarationReader
             throw InvalidDimensionalModelException::missingDeclaration($class);
         }
 
+        $relations = [];
+
+        foreach ($attributes as $name => $dimensions) {
+            if (self::isRelationMethod($class, $name)) {
+                $relations[$name] = $dimensions;
+                unset($attributes[$name]);
+            }
+        }
+
         foreach ([...array_keys($attributeOrders), ...array_keys($attributeResolvers)] as $name) {
-            if (! isset($attributes[$name])) {
+            if (! isset($attributes[$name]) && ! isset($relations[$name])) {
                 throw InvalidDimensionalModelException::invalidDeclaration(
                     $class,
                     "a fallback override names [{$name}], which does not vary by any dimension",
@@ -114,7 +129,7 @@ final class DeclarationReader
             }
         }
 
-        return new Declaration($attributes, $order, $attributeOrders, $resolver, $attributeResolvers);
+        return new Declaration($attributes, $order, $attributeOrders, $resolver, $attributeResolvers, $relations);
     }
 
     /**
@@ -310,6 +325,25 @@ final class DeclarationReader
         }
 
         return $resolver;
+    }
+
+    /**
+     * @param  class-string  $class
+     */
+    private static function isRelationMethod(string $class, string $name): bool
+    {
+        if (! method_exists($class, $name)) {
+            return false;
+        }
+
+        $method = new ReflectionMethod($class, $name);
+        $type = $method->getReturnType();
+
+        return $method->isPublic()
+            && ! $method->isStatic()
+            && $type instanceof ReflectionNamedType
+            && ! $type->isBuiltin()
+            && is_a($type->getName(), Relation::class, true);
     }
 
     private static function isAttributeName(string $name): bool
