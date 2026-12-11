@@ -793,6 +793,32 @@ trait HasDimensions
      | 4. "created"/"updated" and "saved" listeners run with everything
      |    stored, and see dimensional attributes dirty and changed like
      |    columns. Values they change stay pending for the next save.
+     |
+     | Extensions
+     |
+     | Packages built on this one (Translations' states, say) take part in
+     | the same lifecycle with hook methods on the model, called when the
+     | model has them (a trait of the package adds them):
+     |
+     | - hasPendingDimensionalExtensionWrites(): bool: save() opens its
+     |   transaction even when no value changed, and the lock refuses to
+     |   start while true;
+     | - dimensionalExtensionSnapshot(): mixed, taken before save() and the
+     |   lock begin, and restoreDimensionalExtensions(mixed $snapshot),
+     |   called with it when they fail: pending again what was pending;
+     | - dimensionalValuesWrittenExtension(array $changes): once the values
+     |   are written, before "created"/"updated" listeners run (coordinate
+     |   key => attribute => value, null: forgotten);
+     | - writeDimensionalExtensions(): in the save's transaction, once the
+     |   model is saved and "saved" listeners ran;
+     | - reloadDimensionalExtensionsForUpdate(): by the lock, once the
+     |   values are reloaded, with the model's row locked;
+     | - dimensionalExtensionRowRelations(): list<string>: relations whose
+     |   rows are deleted with the model (not on soft delete), in the
+     |   delete's transaction, and left out of replicas.
+     |
+     | lockDimensionalOwnerOrFail() and ensureDimensionalConnection() are
+     | for extensions writing rows of their own.
      */
 
     /**
@@ -802,19 +828,34 @@ trait HasDimensions
      */
     public function save(array $options = []): bool
     {
-        if ($this->dimensionalChanges === [] && ! $this->hasPendingDimensionalRelationWrites() && ! $this->hasListenersBeforeDimensionalWrite()) {
+        if (
+            $this->dimensionalChanges === []
+            && ! $this->hasPendingDimensionalRelationWrites()
+            && ! $this->hasPendingDimensionalExtensionWork()
+            && ! $this->hasListenersBeforeDimensionalWrite()
+        ) {
             return parent::save($options);
         }
 
+        $extensions = $this->dimensionalExtensionHook('dimensionalExtensionSnapshot');
         $before = $this->dimensionalStorageSnapshot();
         $logged = count($this->dimensionalWriteLog);
         $relationWrites = count($this->dimensionalRelationWriteLog);
         $this->dimensionalSaveDepth++;
 
         try {
-            return $this->getConnection()->transaction(fn (): bool => parent::save($options));
+            return $this->getConnection()->transaction(function () use ($options): bool {
+                $saved = parent::save($options);
+
+                if ($saved) {
+                    $this->dimensionalExtensionHook('writeDimensionalExtensions');
+                }
+
+                return $saved;
+            });
         } catch (Throwable $exception) {
             $this->restoreAfterFailedDimensionalSave($before, $logged);
+            $this->dimensionalExtensionHook('restoreDimensionalExtensions', $extensions);
 
             // Relation writes rolled back with the transaction: pending again.
             foreach (array_reverse(array_splice($this->dimensionalRelationWriteLog, $relationWrites)) as $writes) {
@@ -855,10 +896,11 @@ trait HasDimensions
             throw new LogicException('Dimensional values of a model that is not saved yet cannot be locked.');
         }
 
-        if ($this->dimensionalChanges !== []) {
+        if ($this->dimensionalChanges !== [] || $this->hasPendingDimensionalExtensionWork()) {
             throw new LogicException('Save or discard the unsaved dimensional values before locking them.');
         }
 
+        $extensions = $this->dimensionalExtensionHook('dimensionalExtensionSnapshot');
         $surrounded = $this->getConnection()->transactionLevel() > 0;
 
         try {
@@ -868,6 +910,7 @@ trait HasDimensions
                 }
 
                 $this->reloadDimensionalValuesForUpdate();
+                $this->dimensionalExtensionHook('reloadDimensionalExtensionsForUpdate');
 
                 $result = $callback($this);
 
@@ -877,6 +920,7 @@ trait HasDimensions
             });
         } catch (Throwable $exception) {
             $this->dimensionalChanges = [];
+            $this->dimensionalExtensionHook('restoreDimensionalExtensions', $extensions);
 
             throw $exception;
         }
@@ -967,7 +1011,7 @@ trait HasDimensions
      */
     public function delete()
     {
-        if (! $this->exists || ($this->dimensionalRowRelations() === [] && ! self::usesVariants())) {
+        if (! $this->exists || ($this->ownedDimensionalRowRelations() === [] && ! self::usesVariants())) {
             return parent::delete();
         }
 
@@ -1049,7 +1093,7 @@ trait HasDimensions
         $replica = parent::replicate([...($except ?? []), ...$this->getDimensionalAttributes()]);
 
         // Eloquent copies loaded relations; these rows belong to this model.
-        foreach ($this->dimensionalRowRelations() as $relation) {
+        foreach ($this->ownedDimensionalRowRelations() as $relation) {
             $replica->unsetRelation($relation);
         }
 
@@ -1431,6 +1475,7 @@ trait HasDimensions
 
         $this->writeDimensionalValues($changes);
         $this->dimensionalValuesWritten($changes);
+        $this->dimensionalExtensionHook('dimensionalValuesWrittenExtension', $changes);
 
         foreach ($changes as $coordinate => $values) {
             foreach ($values as $attribute => $value) {
@@ -1478,6 +1523,32 @@ trait HasDimensions
     }
 
     /**
+     * Call an extension hook (see Persistence) when the model has it.
+     */
+    private function dimensionalExtensionHook(string $hook, mixed ...$arguments): mixed
+    {
+        return method_exists($this, $hook) ? $this->{$hook}(...$arguments) : null;
+    }
+
+    private function hasPendingDimensionalExtensionWork(): bool
+    {
+        return $this->dimensionalExtensionHook('hasPendingDimensionalExtensionWrites') === true;
+    }
+
+    /**
+     * The relations whose rows are deleted with the model: the storage's
+     * and the extensions'.
+     *
+     * @return list<string>
+     */
+    private function ownedDimensionalRowRelations(): array
+    {
+        $extensions = $this->dimensionalExtensionHook('dimensionalExtensionRowRelations');
+
+        return [...$this->dimensionalRowRelations(), ...(is_array($extensions) ? array_values(array_filter($extensions, is_string(...))) : [])];
+    }
+
+    /**
      * Whether the class uses HasVariants.
      */
     private static function usesVariants(): bool
@@ -1498,7 +1569,7 @@ trait HasDimensions
             return;
         }
 
-        $relations = $this->dimensionalRowRelations();
+        $relations = $this->ownedDimensionalRowRelations();
 
         if ($relations === []) {
             return;
@@ -1567,9 +1638,8 @@ trait HasDimensions
 
     /**
      * Before value rows are added: lock the model's row, or fail when it
-     * was deleted meanwhile, as a foreign key would.
-     *
-     * @internal
+     * was deleted meanwhile, as a foreign key would. Extensions call it
+     * before writing rows of their own.
      */
     protected function lockDimensionalOwnerOrFail(): void
     {
@@ -1596,9 +1666,7 @@ trait HasDimensions
 
     /**
      * Rows on another connection would not be part of the model's
-     * transaction or lock.
-     *
-     * @internal
+     * transaction or lock. Extensions call it for rows of their own.
      */
     protected function ensureDimensionalConnection(Model $related): void
     {

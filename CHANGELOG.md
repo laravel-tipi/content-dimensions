@@ -2,7 +2,15 @@
 
 All notable changes to this package are documented here. The package follows semantic versioning; before 1.0, minor versions may break the API.
 
-## 0.1.0 (unreleased)
+## 0.2.0 (unreleased)
+
+### Added
+
+- **Extension hooks** for packages built on this one (Translations' states, say): optional methods on the model that take part in the save lifecycle. They write rows in the save's transaction, see what values were written, reload in `lockDimensionalValuesForUpdate()`, restore pending work after a failure, and delete their rows with the model. See "Building on this package" in the README.
+- `php artisan content-dimensions:prune-orphans` deletes shared storage values whose model was deleted without Eloquent. `--pretend` only counts them.
+- `Contracts\ContextualFallbacks`, optional for dimensions whose fallbacks differ by context. `content-dimensions:status` warns about models with variants that use one, since variants store the fallback of the context that wrote them.
+
+## 0.1.0
 
 The first release.
 

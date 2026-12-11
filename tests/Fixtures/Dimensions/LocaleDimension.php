@@ -5,19 +5,22 @@ declare(strict_types=1);
 namespace Tipi\ContentDimensions\Tests\Fixtures\Dimensions;
 
 use Closure;
+use Tipi\ContentDimensions\Contracts\ContextualFallbacks;
 use Tipi\ContentDimensions\Contracts\Dimension;
 
 /**
  * de → en, ka → en. Does not implement ValidatesValues, so any
  * well-formed value is accepted.
  */
-final class LocaleDimension implements Dimension
+final class LocaleDimension implements ContextualFallbacks, Dimension
 {
     private const array FALLBACKS = ['de' => ['en'], 'ka' => ['en']];
 
     public string $current = 'en';
 
     public bool $implicitWrites = true;
+
+    public bool $contextual = false;
 
     public function key(): string
     {
@@ -44,6 +47,11 @@ final class LocaleDimension implements Dimension
         } finally {
             $this->current = $previous;
         }
+    }
+
+    public function fallbacksDependOnContext(): bool
+    {
+        return $this->contextual;
     }
 
     public function allowsImplicitWrites(): bool

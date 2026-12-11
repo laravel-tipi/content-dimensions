@@ -173,6 +173,10 @@ the model's own table, holding `{"locale:en": "Saperavi", "locale:de":
 `shared.register_schema` to `true` and run `php artisan schema:generate`
 (laravel-tipi/db-schema) to create it; `polymorphic.key_type` sets the
 owner key type.
+Models delete their values themselves. After deleting models without
+Eloquent (query builder deletes, raw SQL), run
+`php artisan content-dimensions:prune-orphans` (or schedule it) to delete
+the values left behind.
 
 ## Reading
 
@@ -367,7 +371,33 @@ class Wine extends Model implements DimensionalModel
   values without Eloquent. `php artisan content-dimensions:status` tells
   whether a rebuild is needed: run it when deploying.
 
+Variants store each context's fallback once, so a dimension's fallbacks
+must be the same wherever a read happens. A dimension whose fallbacks vary
+by context implements `Contracts\ContextualFallbacks`, and
+`content-dimensions:status` warns about models with variants that use it.
+
 The API may still change. See [docs/design/variants.md](docs/design/variants.md).
+
+## Building on this package
+
+Packages that add data of their own to dimensional models (Translations'
+editorial states, say) can take part in the save lifecycle. A trait of the
+package adds any of these methods to the model, and they are called when
+present:
+
+| method | called |
+|---|---|
+| `hasPendingDimensionalExtensionWrites(): bool` | by `save()`: true opens its transaction even when no value changed. The lock refuses to start while it's true |
+| `dimensionalExtensionSnapshot(): mixed` | before `save()` and the lock begin |
+| `restoreDimensionalExtensions(mixed $snapshot)` | with that snapshot when they fail: make pending again what was pending |
+| `dimensionalValuesWrittenExtension(array $changes)` | once the values are written, before "created"/"updated" listeners (coordinate key → attribute → value, null: forgotten) |
+| `writeDimensionalExtensions()` | in the save's transaction, once the model is saved |
+| `reloadDimensionalExtensionsForUpdate()` | by `lockDimensionalValuesForUpdate()`, after the values are reloaded |
+| `dimensionalExtensionRowRelations(): list<string>` | relations whose rows are deleted with the model (not on soft delete) and left out of replicas |
+
+Before writing rows of its own, an extension calls
+`lockDimensionalOwnerOrFail()` (the model's row is locked, or the write
+fails as a foreign key would) and `ensureDimensionalConnection()`.
 
 ## Performance
 
