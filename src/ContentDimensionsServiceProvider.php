@@ -10,6 +10,7 @@ use Illuminate\Contracts\Foundation\CachesConfiguration;
 use Illuminate\Database\DatabaseManager;
 use Spatie\LaravelPackageTools\Package;
 use Spatie\LaravelPackageTools\PackageServiceProvider;
+use Tipi\ContentDimensions\Commands\PruneOrphanedValuesCommand;
 use Tipi\ContentDimensions\Commands\RebuildVariantsCommand;
 use Tipi\ContentDimensions\Commands\RenameDimensionValueCommand;
 use Tipi\ContentDimensions\Commands\VariantStatusCommand;
@@ -49,7 +50,7 @@ final class ContentDimensionsServiceProvider extends PackageServiceProvider
         $package
             ->name('content-dimensions')
             ->hasConfigFile('tipi/content-dimensions')
-            ->hasCommands([RebuildVariantsCommand::class, VariantStatusCommand::class, RenameDimensionValueCommand::class]);
+            ->hasCommands([RebuildVariantsCommand::class, VariantStatusCommand::class, RenameDimensionValueCommand::class, PruneOrphanedValuesCommand::class]);
     }
 
     public function packageRegistered(): void

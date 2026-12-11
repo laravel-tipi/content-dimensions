@@ -57,3 +57,14 @@ it('keeps fingerprints apart per model', function (): void {
     expect($states->fingerprint(VariantWine::class))->toBe($states->fingerprint(VariantWine::class))
         ->and($states->fingerprint(VariantWine::class))->not->toBe($states->fingerprint(VariantSharedWine::class));
 });
+
+it('warns about dimensions whose fallbacks depend on the context', function (): void {
+    $this->artisan('content-dimensions:rebuild')->assertSuccessful();
+    $this->artisan('content-dimensions:status')->doesntExpectOutputToContain('depend on the context')->assertSuccessful();
+
+    dimensions()->get('locale')->contextual = true;
+
+    $this->artisan('content-dimensions:status')
+        ->expectsOutputToContain('fallbacks of [locale] depend on the context')
+        ->assertSuccessful();
+});
