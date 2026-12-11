@@ -6,7 +6,7 @@ namespace Tipi\ContentDimensions\Exceptions;
 
 use InvalidArgumentException;
 
-final class AttributeNotDimensionalException extends InvalidArgumentException implements ContentDimensionsException
+class AttributeNotDimensionalException extends InvalidArgumentException implements ContentDimensionsException
 {
     public function __construct(
         public readonly string $class,

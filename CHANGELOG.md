@@ -2,7 +2,13 @@
 
 All notable changes to this package are documented here. The package follows semantic versioning; before 1.0, minor versions may break the API.
 
-## 0.2.0 (unreleased)
+## 0.2.1 (unreleased)
+
+### Changed
+
+- `MissingDimensionalValueException`, `AttributeNotDimensionalException` and `DimensionalLockException` are no longer `final`, so packages built on this one can throw their own subclasses (Translations' `MissingTranslationException`, say), and code catching either type catches both.
+
+## 0.2.0
 
 ### Added
 

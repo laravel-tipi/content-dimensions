@@ -6,7 +6,7 @@ namespace Tipi\ContentDimensions\Exceptions;
 
 use RuntimeException;
 
-final class MissingDimensionalValueException extends RuntimeException implements ContentDimensionsException
+class MissingDimensionalValueException extends RuntimeException implements ContentDimensionsException
 {
     public function __construct(
         public readonly string $model,

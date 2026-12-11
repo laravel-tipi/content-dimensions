@@ -18,7 +18,7 @@ use Throwable;
  * and retried; IMMEDIATE transactions ('transaction_mode' => 'IMMEDIATE')
  * avoid it, because they take the write lock when they begin.
  */
-final class DimensionalLockException extends RuntimeException implements ContentDimensionsException
+class DimensionalLockException extends RuntimeException implements ContentDimensionsException
 {
     public function __construct(
         public readonly string $model,
