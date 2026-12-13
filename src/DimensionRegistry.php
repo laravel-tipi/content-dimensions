@@ -9,6 +9,7 @@ use Illuminate\Contracts\Container\Container;
 use Tipi\ContentDimensions\Config\ContentDimensionsConfig;
 use Tipi\ContentDimensions\Contracts\CandidateResolver;
 use Tipi\ContentDimensions\Contracts\Dimension;
+use Tipi\ContentDimensions\Contracts\ListsValues;
 use Tipi\ContentDimensions\Contracts\ValidatesValues;
 use Tipi\ContentDimensions\Exceptions\DimensionNotFoundException;
 use Tipi\ContentDimensions\Exceptions\InvalidContentDimensionsConfigurationException;
@@ -96,6 +97,21 @@ final class DimensionRegistry
     public function keys(): array
     {
         return array_keys($this->dimensions);
+    }
+
+    /**
+     * The dimension's values with their labels, in display order, or null
+     * when it can't list them (it doesn't implement ListsValues).
+     *
+     * @return array<string, string>|null
+     *
+     * @throws DimensionNotFoundException
+     */
+    public function values(string $key): ?array
+    {
+        $dimension = $this->get($key);
+
+        return $dimension instanceof ListsValues ? $dimension->values() : null;
     }
 
     /**

@@ -18,6 +18,7 @@ use Tipi\ContentDimensions\ModelDimensions;
  * @method static Dimension get(string $key)
  * @method static array<string, Dimension> all()
  * @method static list<string> keys()
+ * @method static array<string, string>|null values(string $key)
  * @method static list<string> fallbackOrder()
  * @method static class-string<CandidateResolver> defaultResolver()
  * @method static string currentValue(string $key)

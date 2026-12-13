@@ -43,14 +43,20 @@ final readonly class DimensionalScope
         return $this->at;
     }
 
-    public function get(string $attribute, bool $fallback = true): mixed
+    /**
+     * @param  bool|list<string>  $fallback
+     */
+    public function get(string $attribute, bool|array $fallback = true): mixed
     {
         return $this->model->getDimensionalValue($attribute, $this->at, $fallback);
     }
 
-    public function resolve(string $attribute): ResolvedValue
+    /**
+     * @param  bool|list<string>  $fallback
+     */
+    public function resolve(string $attribute, bool|array $fallback = true): ResolvedValue
     {
-        return $this->model->resolveDimensionalValue($attribute, $this->at);
+        return $this->model->resolveDimensionalValue($attribute, $this->at, $fallback);
     }
 
     /**

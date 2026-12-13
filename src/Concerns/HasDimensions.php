@@ -397,18 +397,30 @@ trait HasDimensions
         return new DimensionalScope($this, app(DimensionRegistry::class)->coordinate($at));
     }
 
-    public function getDimensionalValue(string $attribute, array|Coordinate $at = [], bool $fallback = false): mixed
+    /**
+     * @param  bool|list<string>  $fallback
+     */
+    public function getDimensionalValue(string $attribute, array|Coordinate $at = [], bool|array $fallback = false): mixed
     {
-        $coordinate = $this->getModelDimensions()->coordinate($attribute, $at);
+        $dimensions = $this->getModelDimensions();
+        $coordinate = $dimensions->coordinate($attribute, $at);
+        $fallback = $dimensions->fallbackOf($attribute, $fallback);
 
-        return $fallback
+        // Variants hold full-fallback results: a partial fallback reads the
+        // storage.
+        return $fallback === true
             ? $this->readDimensionalValue($attribute, $coordinate)
-            : $this->findDimensionalValue($attribute, $coordinate, false)[1];
+            : $this->findDimensionalValue($attribute, $coordinate, $fallback)[1];
     }
 
-    public function getDimensionalValueOrFail(string $attribute, array|Coordinate $at = [], bool $fallback = false): mixed
+    /**
+     * @param  bool|list<string>  $fallback
+     */
+    public function getDimensionalValueOrFail(string $attribute, array|Coordinate $at = [], bool|array $fallback = false): mixed
     {
-        $coordinate = $this->getModelDimensions()->coordinate($attribute, $at);
+        $dimensions = $this->getModelDimensions();
+        $coordinate = $dimensions->coordinate($attribute, $at);
+        $fallback = $dimensions->fallbackOf($attribute, $fallback);
 
         [$source, $value] = $this->findDimensionalValue($attribute, $coordinate, $fallback);
 
@@ -419,11 +431,15 @@ trait HasDimensions
         return $value;
     }
 
-    public function resolveDimensionalValue(string $attribute, array|Coordinate $at = []): ResolvedValue
+    /**
+     * @param  bool|list<string>  $fallback
+     */
+    public function resolveDimensionalValue(string $attribute, array|Coordinate $at = [], bool|array $fallback = true): ResolvedValue
     {
-        $coordinate = $this->getModelDimensions()->coordinate($attribute, $at);
+        $dimensions = $this->getModelDimensions();
+        $coordinate = $dimensions->coordinate($attribute, $at);
 
-        [$source, $value] = $this->findDimensionalValue($attribute, $coordinate, true);
+        [$source, $value] = $this->findDimensionalValue($attribute, $coordinate, $dimensions->fallbackOf($attribute, $fallback));
 
         return new ResolvedValue($attribute, $coordinate, $source, $value);
     }
@@ -1142,6 +1158,7 @@ trait HasDimensions
      *
      * @param  Builder<static>  $query
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
     #[Scope]
     protected function whereDimensional(
@@ -1150,7 +1167,7 @@ trait HasDimensions
         string $operator,
         mixed $value,
         array|Coordinate $at = [],
-        bool $fallback = true,
+        bool|array $fallback = true,
     ): void {
         $this->addDimensionalWhere($query, $attribute, $operator, $value, $at, $fallback, 'and');
     }
@@ -1158,6 +1175,7 @@ trait HasDimensions
     /**
      * @param  Builder<static>  $query
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
     #[Scope]
     protected function orWhereDimensional(
@@ -1166,7 +1184,7 @@ trait HasDimensions
         string $operator,
         mixed $value,
         array|Coordinate $at = [],
-        bool $fallback = true,
+        bool|array $fallback = true,
     ): void {
         $this->addDimensionalWhere($query, $attribute, $operator, $value, $at, $fallback, 'or');
     }
@@ -1202,6 +1220,7 @@ trait HasDimensions
      *
      * @param  Builder<static>  $query
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
     #[Scope]
     protected function orderByDimensional(
@@ -1209,7 +1228,7 @@ trait HasDimensions
         string $attribute,
         string $direction = 'asc',
         array|Coordinate $at = [],
-        bool $fallback = true,
+        bool|array $fallback = true,
     ): void {
         $direction = strtolower($direction);
 
@@ -1239,6 +1258,7 @@ trait HasDimensions
      *
      * @param  Builder<static>  $query
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      * @return Collection<array-key, mixed>
      */
     #[Scope]
@@ -1247,7 +1267,7 @@ trait HasDimensions
         string $attribute,
         ?string $key = null,
         array|Coordinate $at = [],
-        bool $fallback = true,
+        bool|array $fallback = true,
     ): Collection {
         return $this->pluckDimensionalValues(
             clone $query,
@@ -1266,9 +1286,10 @@ trait HasDimensions
      * @param  Builder<static>  $query
      * @param  iterable<mixed>  $values
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
     #[Scope]
-    protected function whereDimensionalIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool $fallback = true): void
+    protected function whereDimensionalIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool|array $fallback = true): void
     {
         $this->addDimensionalWhereIn($query, $attribute, $values, $at, $fallback, 'and', false);
     }
@@ -1277,9 +1298,10 @@ trait HasDimensions
      * @param  Builder<static>  $query
      * @param  iterable<mixed>  $values
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
     #[Scope]
-    protected function orWhereDimensionalIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool $fallback = true): void
+    protected function orWhereDimensionalIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool|array $fallback = true): void
     {
         $this->addDimensionalWhereIn($query, $attribute, $values, $at, $fallback, 'or', false);
     }
@@ -1288,9 +1310,10 @@ trait HasDimensions
      * @param  Builder<static>  $query
      * @param  iterable<mixed>  $values
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
     #[Scope]
-    protected function whereDimensionalNotIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool $fallback = true): void
+    protected function whereDimensionalNotIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool|array $fallback = true): void
     {
         $this->addDimensionalWhereIn($query, $attribute, $values, $at, $fallback, 'and', true);
     }
@@ -1299,9 +1322,10 @@ trait HasDimensions
      * @param  Builder<static>  $query
      * @param  iterable<mixed>  $values
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
     #[Scope]
-    protected function orWhereDimensionalNotIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool $fallback = true): void
+    protected function orWhereDimensionalNotIn(Builder $query, string $attribute, iterable $values, array|Coordinate $at = [], bool|array $fallback = true): void
     {
         $this->addDimensionalWhereIn($query, $attribute, $values, $at, $fallback, 'or', true);
     }
@@ -1315,9 +1339,10 @@ trait HasDimensions
      *
      * @param  Builder<static>  $query
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
     #[Scope]
-    protected function selectDimensional(Builder $query, string $attribute, string $as, array|Coordinate $at = [], bool $fallback = true): void
+    protected function selectDimensional(Builder $query, string $attribute, string $as, array|Coordinate $at = [], bool|array $fallback = true): void
     {
         if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $as) !== 1) {
             throw new InvalidArgumentException("[{$as}] is not a valid column alias.");
@@ -1407,11 +1432,14 @@ trait HasDimensions
     }
 
     /**
+     * @param  bool|list<string>  $fallback
      * @return array{0: Coordinate|null, 1: mixed} [source coordinate, value]
      */
-    private function findDimensionalValue(string $attribute, Coordinate $coordinate, bool $fallback): array
+    private function findDimensionalValue(string $attribute, Coordinate $coordinate, bool|array $fallback): array
     {
-        $candidates = $fallback ? $this->getModelDimensions()->candidates($attribute, $coordinate) : [$coordinate];
+        $candidates = $fallback === false
+            ? [$coordinate]
+            : $this->getModelDimensions()->candidates($attribute, $coordinate, $fallback === true ? null : $fallback);
 
         foreach ($candidates as $candidate) {
             $value = $this->dimensionalValue($attribute, $candidate->key());
@@ -1795,26 +1823,32 @@ trait HasDimensions
      * coordinate at the given values, and its fallbacks when asked.
      *
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      * @return non-empty-list<string>
      */
-    private function dimensionalQueryCandidates(string $attribute, array|Coordinate $at, bool $fallback): array
+    private function dimensionalQueryCandidates(string $attribute, array|Coordinate $at, bool|array $fallback): array
     {
         $dimensions = $this->getModelDimensions();
         $coordinate = $dimensions->coordinate($attribute, $at);
+        $fallback = $dimensions->fallbackOf($attribute, $fallback);
 
-        if (! $fallback) {
+        if ($fallback === false) {
             return [$coordinate->key()];
         }
 
-        return array_map(static fn (Coordinate $candidate): string => $candidate->key(), $dimensions->candidates($attribute, $coordinate));
+        return array_map(
+            static fn (Coordinate $candidate): string => $candidate->key(),
+            $dimensions->candidates($attribute, $coordinate, $fallback === true ? null : $fallback),
+        );
     }
 
     /**
      * @param  Builder<static>  $query
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      * @return array{0: string, 1: list<mixed>}
      */
-    private function dimensionalQueryValue(Builder $query, string $attribute, array|Coordinate $at, bool $fallback): array
+    private function dimensionalQueryValue(Builder $query, string $attribute, array|Coordinate $at, bool|array $fallback): array
     {
         return $this->dimensionalValueSql($query, $attribute, $this->dimensionalQueryCandidates($attribute, $at, $fallback));
     }
@@ -1824,16 +1858,21 @@ trait HasDimensions
      * fallback at a served context can compare it instead.
      *
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      * @return array{0: mixed, 1: string, 2: array<string, int>|null}|null
      */
-    private function dimensionalVariantTarget(string $attribute, array|Coordinate $at, bool $fallback): ?array
+    private function dimensionalVariantTarget(string $attribute, array|Coordinate $at, bool|array $fallback): ?array
     {
-        return $fallback && self::usesVariants() ? app(ModelVariants::class)->queryTarget($this, $attribute, $at) : null;
+        // Variants hold full-fallback results only.
+        return self::usesVariants() && $this->getModelDimensions()->fallbackOf($attribute, $fallback) === true
+            ? app(ModelVariants::class)->queryTarget($this, $attribute, $at)
+            : null;
     }
 
     /**
      * @param  Builder<static>  $query
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
     private function addDimensionalWhere(
         Builder $query,
@@ -1841,7 +1880,7 @@ trait HasDimensions
         string $operator,
         mixed $value,
         array|Coordinate $at,
-        bool $fallback,
+        bool|array $fallback,
         string $boolean,
     ): void {
         $operator = strtolower(trim($operator));
@@ -1891,13 +1930,14 @@ trait HasDimensions
      * @param  Builder<static>  $query
      * @param  iterable<mixed>  $values
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
     private function addDimensionalWhereIn(
         Builder $query,
         string $attribute,
         iterable $values,
         array|Coordinate $at,
-        bool $fallback,
+        bool|array $fallback,
         string $boolean,
         bool $not,
     ): void {

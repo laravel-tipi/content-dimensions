@@ -2,15 +2,28 @@
 
 All notable changes to this package are documented here. The package follows semantic versioning; before 1.0, minor versions may break the API.
 
+## 0.3.0 (unreleased)
+
+### Added
+
+- `Contracts\ListsValues`, optional for dimensions: their label and their values with labels, in display order, for interfaces that let people choose one. `DimensionRegistry::values($key)` (and `Dimensions::values()`) returns them, or null for a dimension that can't list them.
+- **Fallback across chosen dimensions:** `fallback` also takes a list of dimensions (`fallback: ['market']`), which fall back while the others keep their value. Reads (`getDimensionalValue()`, `getDimensionalValueOrFail()`, `at()->get()`), `resolveDimensionalValue()` and `at()->resolve()`, which gain a `fallback` parameter (true by default), and every query scope that takes `fallback`. Dimensions the attribute doesn't vary by are ignored; an unregistered one throws `DimensionNotFoundException`. Reads and queries of `HasVariants` models with a partial fallback use the storage, since variants hold full-fallback results.
+- `ModelDimensions::fallbackOf()` normalizes such a list for an attribute, and `ModelDimensions::candidates()` takes the dimensions to fall back across.
+
+### Changed
+
+- `MissingDimensionalValueException::$fallback` is `bool|list<string>`: the dimensions that fell back, when a list was given.
+- `DimensionalModel::getDimensionalValue()`, `getDimensionalValueOrFail()` and `resolveDimensionalValue()` take `bool|array $fallback`. Implementations of the contract outside this package's trait must widen theirs.
+
 ## 0.2.21
 
 ### Changed
 
 - `MissingDimensionalValueException`, `AttributeNotDimensionalException` and `DimensionalLockException` are no longer `final`, so packages built on this one can throw their own subclasses (Translations' `MissingTranslationException`, say), and code catching either type catches both.
 
-## 0.2.1
+## 0.2.2 and 0.2.1
 
-Tagged on 0.2.0's code by mistake: identical to 0.2.0. Use 0.2.2.
+Tagged on 0.2.0's code by mistake: identical to 0.2.0. Use 0.2.21.
 
 ## 0.2.0
 

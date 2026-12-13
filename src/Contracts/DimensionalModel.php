@@ -46,18 +46,21 @@ interface DimensionalModel
      * changes), or with fallback. Null when missing.
      *
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
-    public function getDimensionalValue(string $attribute, array|Coordinate $at = [], bool $fallback = false): mixed;
+    public function getDimensionalValue(string $attribute, array|Coordinate $at = [], bool|array $fallback = false): mixed;
 
     /**
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
-    public function getDimensionalValueOrFail(string $attribute, array|Coordinate $at = [], bool $fallback = false): mixed;
+    public function getDimensionalValueOrFail(string $attribute, array|Coordinate $at = [], bool|array $fallback = false): mixed;
 
     /**
      * @param  array<string, string>|Coordinate  $at
+     * @param  bool|list<string>  $fallback
      */
-    public function resolveDimensionalValue(string $attribute, array|Coordinate $at = []): ResolvedValue;
+    public function resolveDimensionalValue(string $attribute, array|Coordinate $at = [], bool|array $fallback = true): ResolvedValue;
 
     /**
      * @param  array<string, string>|Coordinate  $at

@@ -6,13 +6,14 @@ namespace Tipi\ContentDimensions\Tests\Fixtures\Dimensions;
 
 use Closure;
 use Tipi\ContentDimensions\Contracts\Dimension;
+use Tipi\ContentDimensions\Contracts\ListsValues;
 use Tipi\ContentDimensions\Contracts\ValidatesValues;
 
 /**
  * Nested markets, as a Markets module would flatten them into chains:
  * germany → eu → europe → default; russia → default; usa → default.
  */
-final class MarketDimension implements Dimension, ValidatesValues
+final class MarketDimension implements Dimension, ListsValues, ValidatesValues
 {
     private const array PARENTS = [
         'germany' => 'eu',
@@ -68,5 +69,15 @@ final class MarketDimension implements Dimension, ValidatesValues
     public function has(string $value): bool
     {
         return array_key_exists($value, self::PARENTS);
+    }
+
+    public function label(): string
+    {
+        return 'Market';
+    }
+
+    public function values(): array
+    {
+        return ['default' => 'All markets', 'europe' => 'Europe', 'eu' => 'European Union', 'germany' => 'Germany', 'russia' => 'Russia', 'usa' => 'United States'];
     }
 }

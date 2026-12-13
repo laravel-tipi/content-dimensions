@@ -222,7 +222,11 @@ final readonly class ModelDimensions
      * The coordinates to read the attribute from, in order: the first with
      * a stored non-null value wins.
      *
+     * With $across, only those dimensions fall back: the others keep their
+     * value, as if they had no fallbacks. Normalize it with fallbackOf().
+     *
      * @param  array<string, string>|Coordinate  $at
+     * @param  list<string>|null  $across  Every dimension when null.
      * @return non-empty-list<Coordinate>
      *
      * @throws AttributeNotDimensionalException
@@ -231,9 +235,45 @@ final readonly class ModelDimensions
      * @throws InvalidDimensionException
      * @throws InvalidDimensionalModelException
      */
-    public function candidates(string $attribute, array|Coordinate $at = []): array
+    public function candidates(string $attribute, array|Coordinate $at = [], ?array $across = null): array
     {
-        return $this->candidatesOf($attribute, $this->dimensionsOf($attribute), $at);
+        return $this->candidatesOf($attribute, $this->dimensionsOf($attribute), $at, $across);
+    }
+
+    /**
+     * A read's $fallback for the attribute: true (every dimension falls
+     * back), false (none), or the dimensions that fall back, in the
+     * attribute's fallback order. A list keeps only the dimensions the
+     * attribute varies by, and becomes true when it names all of them and
+     * false when it names none.
+     *
+     * @param  bool|list<string>  $fallback
+     * @return bool|non-empty-list<string>
+     *
+     * @throws AttributeNotDimensionalException
+     * @throws DimensionNotFoundException When the list names a dimension that isn't registered.
+     */
+    public function fallbackOf(string $attribute, bool|array $fallback): bool|array
+    {
+        $dimensions = $this->dimensionsOf($attribute);
+
+        if (is_bool($fallback)) {
+            return $fallback;
+        }
+
+        foreach ($fallback as $key) {
+            if (! is_string($key) || ! $this->registry->has($key)) {
+                throw new DimensionNotFoundException(is_string($key) ? $key : get_debug_type($key));
+            }
+        }
+
+        $across = array_values(array_intersect($dimensions, $fallback));
+
+        return match (count($across)) {
+            0 => false,
+            count($dimensions) => true,
+            default => $across,
+        };
     }
 
     /**
@@ -364,12 +404,23 @@ final readonly class ModelDimensions
     /**
      * @param  non-empty-list<string>  $keys
      * @param  array<string, string>|Coordinate  $at
+     * @param  list<string>|null  $across
      * @return non-empty-list<Coordinate>
      */
-    private function candidatesOf(string $name, array $keys, array|Coordinate $at): array
+    private function candidatesOf(string $name, array $keys, array|Coordinate $at, ?array $across = null): array
     {
         $resolver = $this->resolvers[$name];
-        $candidates = $this->registry->resolver($resolver)->candidates($this->chainsOf($keys, $at));
+        $chains = $this->chainsOf($keys, $at);
+
+        if ($across !== null) {
+            foreach ($chains as $key => $chain) {
+                if (! in_array($key, $across, true)) {
+                    $chains[$key] = [$chain[0]];
+                }
+            }
+        }
+
+        $candidates = $this->registry->resolver($resolver)->candidates($chains);
 
         if (! array_is_list($candidates) || $candidates === []) {
             throw InvalidDimensionalModelException::invalidResolverResult($this->class, $name, $resolver);

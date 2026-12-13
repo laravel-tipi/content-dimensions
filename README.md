@@ -110,6 +110,29 @@ they may read request-scoped state (the current locale, the visitor's
 market). A dimension that implements `Contracts\ValidatesValues` also
 rejects unknown values.
 
+A dimension that implements `Contracts\ListsValues` lists its values with
+labels, for interfaces that let people choose one (a market picker in an
+editor, say):
+
+```php
+final class MarketDimension implements Dimension, ListsValues
+{
+    public function label(): string
+    {
+        return __('Market');
+    }
+
+    public function values(): array   // in display order
+    {
+        return ['default' => __('All markets'), 'russia' => __('Russia')];
+    }
+
+    // ...
+}
+
+Dimensions::values('market');   // ['default' => 'All markets', 'russia' => 'Russia'], or null when it can't list them
+```
+
 ## Declaring a model
 
 List the attributes per dimension. An attribute listed under several
@@ -199,6 +222,20 @@ Dimensions::within(['market' => 'austria'], fn () => $wine->bottle_volume);
 ```
 
 Coordinates are written as keys such as `locale:de|market:germany`.
+
+`fallback` also takes the dimensions to fall back across; the others keep
+their value. English in Russia, falling back across markets but never to
+another language:
+
+```php
+$wine->getDimensionalValue('bottle_name', ['locale' => 'en', 'market' => 'russia'], fallback: ['market']);
+$wine->resolveDimensionalValue('bottle_name', ['locale' => 'en'], fallback: ['market'])->source;   // locale:en|market:default
+```
+
+Dimensions the attribute doesn't vary by are ignored, and an unregistered
+one throws `DimensionNotFoundException`. The query scopes take it too.
+Resolved variants hold full-fallback results, so reads and queries with a
+partial fallback use the storage.
 
 ## Writing
 
@@ -292,7 +329,8 @@ follow. Other relations' coordinate columns are listed for you to update.
 ## Querying
 
 The scopes compare the value a read shows (with fallback) unless you pass
-`fallback: false`:
+`fallback: false`, or the dimensions to fall back across
+(`fallback: ['market']`):
 
 ```php
 Wine::query()

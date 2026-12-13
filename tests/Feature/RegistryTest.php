@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Tipi\ContentDimensions\Contracts\ListsValues;
 use Tipi\ContentDimensions\Exceptions\DimensionNotFoundException;
 use Tipi\ContentDimensions\Exceptions\InvalidCoordinateException;
 use Tipi\ContentDimensions\Exceptions\InvalidDimensionException;
@@ -108,4 +109,23 @@ it('validates values before scoping', function (): void {
 it('is available through the facade', function (): void {
     expect(Dimensions::within(['market' => 'eu'], fn (): string => Dimensions::currentValue('market')))->toBe('eu')
         ->and(Dimensions::keys())->toBe(['market', 'locale']);
+});
+
+it('lists the values of dimensions that can list them', function (): void {
+    $market = dimensions()->get('market');
+    assert($market instanceof ListsValues);
+
+    expect($market->label())->toBe('Market')
+        ->and(dimensions()->values('market'))->toBe([
+            'default' => 'All markets',
+            'europe' => 'Europe',
+            'eu' => 'European Union',
+            'germany' => 'Germany',
+            'russia' => 'Russia',
+            'usa' => 'United States',
+        ])
+        ->and(Dimensions::values('market'))->toBe(dimensions()->values('market'))
+        // The locale fixture doesn't implement ListsValues.
+        ->and(dimensions()->values('locale'))->toBeNull()
+        ->and(fn () => dimensions()->values('channel'))->toThrow(DimensionNotFoundException::class);
 });
