@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented here. The package follows semantic versioning; before 1.0, minor versions may break the API.
 
-## 0.2.2
+## 0.2.21
 
 ### Changed
 
